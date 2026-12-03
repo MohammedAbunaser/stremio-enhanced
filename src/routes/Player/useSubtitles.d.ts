@@ -87,6 +87,7 @@ type SubtitlesMenuProps = {
     extraSubtitlesSize: number | null,
     hasExtraSubtitlesPreview: boolean,
     assSubtitlesStylingActive: boolean,
+    loadingTrackId?: string | null,
     onSubtitlesTrackSelected: (track: SubtitleTrack | null) => void,
     onExtraSubtitlesTrackSelected: (track: SubtitleTrack | null) => void,
     onSubtitlesOffsetChanged: (offset: number) => void,

@@ -198,6 +198,7 @@ const SubtitlesMenu = React.memo(React.forwardRef((props, ref) => {
                                     key={index}
                                     track={track}
                                     selected={props.selectedSubtitlesTrackId === track.id || props.selectedExtraSubtitlesTrackId === track.id}
+                                    loading={typeof props.loadingTrackId === 'string' && props.loadingTrackId === track.id}
                                     onSelect={subtitlesTrackOnSelect}
                                 />
                             ))}
@@ -290,6 +291,7 @@ SubtitlesMenu.propTypes = {
     extraSubtitlesSize: PropTypes.number,
     hasExtraSubtitlesPreview: PropTypes.bool,
     assSubtitlesStylingActive: PropTypes.bool,
+    loadingTrackId: PropTypes.string,
     onSubtitlesTrackSelected: PropTypes.func,
     onExtraSubtitlesTrackSelected: PropTypes.func,
     onSubtitlesOffsetChanged: PropTypes.func,

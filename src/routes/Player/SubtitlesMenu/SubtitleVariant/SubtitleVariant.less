@@ -64,6 +64,17 @@
         margin-left: 1rem;
         background-color: var(--action-background-color);
     }
+
+    .loading-spinner {
+        flex: none;
+        width: 14px;
+        height: 14px;
+        margin-left: 1rem;
+        border: 2px solid color-mix(in srgb, var(--foreground-color-primary) 22%, transparent);
+        border-top-color: var(--action-background-color);
+        border-radius: 50%;
+        animation: subtitle-variant-spin 0.75s linear infinite;
+    }
 }
 
 .context-menu-option {
@@ -94,5 +105,19 @@
         white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
+    }
+}
+
+@keyframes subtitle-variant-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .variant-option .loading-spinner {
+        animation: none;
+        border-color: var(--action-background-color);
+        opacity: 0.65;
     }
 }

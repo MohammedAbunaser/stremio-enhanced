@@ -208,6 +208,10 @@ const useSubtitles = ({
     const [allowedSubtitleLanguages, setAllowedSubtitleLanguages] = useState<string[]>(
         () => getSetting('allowedSubtitleLanguages')
     );
+    const [suppressSubtitlesLoadedToast, setSuppressSubtitlesLoadedToast] = useState<boolean>(
+        () => getSetting('suppressSubtitlesLoadedToast')
+    );
+    const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
 
     useEffect(() => {
         return subscribeSettings((nextSettings) => {
@@ -220,6 +224,9 @@ const useSubtitles = ({
                 }
                 return nextSettings.allowedSubtitleLanguages;
             });
+            setSuppressSubtitlesLoadedToast((prev) => (
+                prev === nextSettings.suppressSubtitlesLoadedToast ? prev : nextSettings.suppressSubtitlesLoadedToast
+            ));
         });
     }, []);
 
@@ -262,6 +269,7 @@ const useSubtitles = ({
     const disableSubtitles = useCallback(() => {
         trackSelectionLocked.current = true;
         appliedTrack.current = null;
+        setLoadingTrackId(null);
         setSubtitlesTrack(null);
         setExtraSubtitlesTrack(null);
         streamStateChanged({ subtitlesEnabled: false });
@@ -275,6 +283,7 @@ const useSubtitles = ({
 
         trackSelectionLocked.current = true;
         appliedTrack.current = { id: track.id, source: 'embedded' };
+        setLoadingTrackId(track.id);
         setSubtitlesTrack(track.id);
         rememberTrack(track, true);
     }, [disableSubtitles, rememberTrack, setSubtitlesTrack]);
@@ -287,6 +296,7 @@ const useSubtitles = ({
 
         trackSelectionLocked.current = true;
         appliedTrack.current = { id: track.id, source: 'external' };
+        setLoadingTrackId(track.id);
         setExtraSubtitlesTrack(track.id);
         rememberTrack(track, false);
     }, [disableSubtitles, rememberTrack, setExtraSubtitlesTrack]);
@@ -399,6 +409,7 @@ const useSubtitles = ({
     useEffect(() => {
         trackSelectionLocked.current = false;
         appliedTrack.current = null;
+        setLoadingTrackId(null);
     }, [video.state.stream]);
 
     useEffect(() => {
@@ -521,6 +532,11 @@ const useSubtitles = ({
 
     useEffect(() => {
         const onSubtitlesTrackLoaded = () => {
+            setLoadingTrackId(null);
+            if (suppressSubtitlesLoadedToast) {
+                return;
+            }
+
             toast.show({
                 type: 'success',
                 title: t('PLAYER_SUBTITLES_LOADED'),
@@ -530,6 +546,11 @@ const useSubtitles = ({
         };
 
         const onExtraSubtitlesTrackLoaded = (track: SubtitleTrack) => {
+            setLoadingTrackId(null);
+            if (suppressSubtitlesLoadedToast) {
+                return;
+            }
+
             toast.show({
                 type: 'success',
                 title: t('PLAYER_SUBTITLES_LOADED'),
@@ -563,7 +584,7 @@ const useSubtitles = ({
             video.events.off('extraSubtitlesTrackAdded', onExtraSubtitlesTrackAdded);
             video.events.off('implementationChanged', applySubtitleStyle);
         };
-    }, [applySubtitleStyle, t, toast, video.events]);
+    }, [applySubtitleStyle, suppressSubtitlesLoadedToast, t, toast, video.events]);
 
     useShortcut('subtitlesDelay', startSubtitleDelayHold, !menusOpen);
 
@@ -631,6 +652,7 @@ const useSubtitles = ({
         extraSubtitlesDelay: video.state.extraSubtitlesDelay,
         extraSubtitlesSize: video.state.extraSubtitlesSize,
         assSubtitlesStylingActive: video.state.assSubtitlesStylingActive,
+        loadingTrackId,
         onSubtitlesTrackSelected: selectEmbeddedTrack,
         onExtraSubtitlesTrackSelected: selectExtraTrack,
         onSubtitlesOffsetChanged: changeOffset,
@@ -645,6 +667,7 @@ const useSubtitles = ({
         changeSize,
         filteredExtraSubtitlesTracks,
         filteredSubtitlesTracks,
+        loadingTrackId,
         openLiveSync,
         selectEmbeddedTrack,
         selectExtraTrack,

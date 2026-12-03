@@ -25,13 +25,14 @@ type SubtitlesTrack = {
 type Props = {
     track: SubtitlesTrack,
     selected: boolean,
+    loading?: boolean,
     onSelect: (track: SubtitlesTrack) => void,
 };
 
 const hasValidLabel = (label?: string) => label && label.length > 0 && !label.startsWith('http');
 const ASS_BADGE = 'ASS';
 
-const SubtitleVariant = ({ track, selected, onSelect }: Props) => {
+const SubtitleVariant = ({ track, selected, loading = false, onSelect }: Props) => {
     const { t } = useTranslation();
     const toast = useToast();
     const buttonRef = useRef<HTMLElement>(null);
@@ -85,7 +86,7 @@ const SubtitleVariant = ({ track, selected, onSelect }: Props) => {
                     {t(track.origin)}
                 </div>
             </div>
-            {selected ? <div className={styles['icon']} /> : null}
+            {loading ? <div className={styles['loading-spinner']} aria-hidden={'true'} /> : selected ? <div className={styles['icon']} /> : null}
             {!track.embedded &&
                 <ContextMenu on={triggers} autoClose={true} lock={'bottom'}>
                     {downloadUrl ?
