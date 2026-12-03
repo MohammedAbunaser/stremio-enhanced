@@ -43,6 +43,7 @@ const styles = require('./styles');
 const Video = require('./Video');
 const { default: Indicator } = require('./Indicator/Indicator');
 const { default: SpeedPill } = require('stremio/enhancements/speedPill/SpeedPill');
+const { useSkipSegments } = require('stremio/enhancements/skipSegments/useSkipSegments');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { DISMISS_INTRO_TIME, MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const { default: useMediaSession } = require('./useMediaSession');
@@ -348,6 +349,20 @@ const Player = () => {
         minimum: seekStart,
         onSeek: commitSeek,
         setSeeking,
+    });
+    const {
+        activeAction: activeSkipAction,
+        dismissCurrent: dismissSkipSegment,
+        skipCurrent: triggerSkipSegment,
+    } = useSkipSegments({
+        imdbId: metaItemContent?.id ?? urlParams.id ?? null,
+        season: player.seriesInfo?.season ?? null,
+        episode: player.seriesInfo?.episode ?? null,
+        currentTimeMs: video.state.time,
+        durationMs: video.state.duration,
+        introOutro: player.introOutro ?? player.introData ?? null,
+        extraSubtitlesPreview: video.state.extraSubtitlesPreview,
+        onSeekMs: onSeekRequested,
     });
     const onKeyboardSeekRequested = React.useCallback((offset) => {
         if (!canSeek) {
@@ -1026,6 +1041,33 @@ const Player = () => {
     }, [routeFocused, menusOpen, video.state.volume, video.state.paused, finishDetailsHold, releaseDetailsHold, cancelKeyboardSeek, flushKeyboardSeek, releaseKeyboardSeek, startPlaybackSpeedHold, finishPlaybackSpeedHold, cancelPlaybackSpeedHold]);
 
     React.useEffect(() => {
+        if (!routeFocused || menusOpen || !activeSkipAction) {
+            return;
+        }
+        const onSkipKeyDown = (event) => {
+            if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+                return;
+            }
+            const target = event.target;
+            if (
+                target &&
+                (target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable)
+            ) {
+                return;
+            }
+            if (event.code === 'KeyS' || event.key === 's' || event.key === 'S') {
+                event.preventDefault();
+                triggerSkipSegment();
+            }
+        };
+        window.addEventListener('keydown', onSkipKeyDown);
+        return () => window.removeEventListener('keydown', onSkipKeyDown);
+    }, [routeFocused, menusOpen, activeSkipAction, triggerSkipSegment]);
+
+    React.useEffect(() => {
         video.events.on('error', onError);
         video.events.on('ended', onEnded);
 
@@ -1208,15 +1250,24 @@ const Player = () => {
                     null
             }
             {
-                introOutroPopupOpen ?
+                activeSkipAction !== null ?
                     <IntroOutroPopup
                         className={classnames(styles['layer'], styles['intro-outro-layer'])}
-                        onClick={onIntroOutroButtonClicked}
-                        onDismiss={onDismissIntroOutroPopup}
-                        type={skipIntroOutroType}
+                        onClick={triggerSkipSegment}
+                        onDismiss={dismissSkipSegment}
+                        type={activeSkipAction.type}
+                        label={activeSkipAction.label}
                     />
                     :
-                    null
+                    introOutroPopupOpen ?
+                        <IntroOutroPopup
+                            className={classnames(styles['layer'], styles['intro-outro-layer'])}
+                            onClick={onIntroOutroButtonClicked}
+                            onDismiss={onDismissIntroOutroPopup}
+                            type={skipIntroOutroType}
+                        />
+                        :
+                        null
             }
             <Transition when={statisticsMenuOpen} name={'fade'}>
                 <StatisticsMenu

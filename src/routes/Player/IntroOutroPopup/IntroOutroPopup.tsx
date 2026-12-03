@@ -7,21 +7,35 @@ import { Button } from 'stremio/components';
 import classNames from 'classnames';
 import styles from './IntroOutroPopup.less';
 
-type IntroOutro = 'intro' | 'outro';
+type IntroOutro = 'intro' | 'recap' | 'outro' | 'postCredits';
 
 type Props = {
     onClick: () => void,
     onDismiss: () => void,
     className?: string,
     type: IntroOutro,
+    label?: string,
 };
 
-const IntroOutroPopup = ({ className, onClick, onDismiss, type }: Props) => {
+const IntroOutroPopup = ({ className, onClick, onDismiss, type, label }: Props) => {
     const { t } = useTranslation();
 
-    const buttonLabel = useMemo(() =>
-        type === 'intro' ? t('PLAYER_SKIP_INTRO') : t('PLAYER_SKIP_OUTRO'),
-    [type, t]);
+    const buttonLabel = useMemo(() => {
+        if (label) {
+            return label;
+        }
+        switch (type) {
+            case 'intro':
+                return t('PLAYER_SKIP_INTRO');
+            case 'recap':
+                return 'Skip Recap';
+            case 'postCredits':
+                return 'Skip to Post-Credits';
+            case 'outro':
+            default:
+                return t('PLAYER_SKIP_OUTRO');
+        }
+    }, [label, type, t]);
 
     return (
         <div className={classNames(className, styles['intro-outro-popup'])}>
