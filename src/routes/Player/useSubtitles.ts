@@ -1,8 +1,9 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CONSTANTS, getKeyboardShortcutKeys, languages, useFileDropListener, useInterval, useShortcut, useTimeout, useToast } from 'stremio/common';
+import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
 import { filterSubtitles } from 'stremio/enhancements/subtitleFilter/filterSubtitles';
 import {
     getSubtitleDelayStepMultiplier,
@@ -204,13 +205,31 @@ const useSubtitles = ({
         return withFallbackLabels(player.subtitles);
     }, [player.subtitles]);
 
+    const [allowedSubtitleLanguages, setAllowedSubtitleLanguages] = useState<string[]>(
+        () => getSetting('allowedSubtitleLanguages')
+    );
+
+    useEffect(() => {
+        return subscribeSettings((nextSettings) => {
+            setAllowedSubtitleLanguages((prev) => {
+                if (
+                    prev.length === nextSettings.allowedSubtitleLanguages.length &&
+                    prev.every((lang, index) => lang === nextSettings.allowedSubtitleLanguages[index])
+                ) {
+                    return prev;
+                }
+                return nextSettings.allowedSubtitleLanguages;
+            });
+        });
+    }, []);
+
     const filteredSubtitlesTracks = useMemo(() => {
-        return filterSubtitles(video.state.subtitlesTracks);
-    }, [video.state.subtitlesTracks]);
+        return filterSubtitles(video.state.subtitlesTracks, allowedSubtitleLanguages);
+    }, [video.state.subtitlesTracks, allowedSubtitleLanguages]);
 
     const filteredExtraSubtitlesTracks = useMemo(() => {
-        return filterSubtitles(video.state.extraSubtitlesTracks);
-    }, [video.state.extraSubtitlesTracks]);
+        return filterSubtitles(video.state.extraSubtitlesTracks, allowedSubtitleLanguages);
+    }, [video.state.extraSubtitlesTracks, allowedSubtitleLanguages]);
 
     const allTracks = useMemo(() => {
         return filteredSubtitlesTracks.concat(filteredExtraSubtitlesTracks);
