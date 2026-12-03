@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CONSTANTS, getKeyboardShortcutKeys, languages, useFileDropListener, useInterval, useShortcut, useTimeout, useToast } from 'stremio/common';
+import { filterSubtitles } from 'stremio/enhancements/subtitleFilter/filterSubtitles';
 import {
     getSubtitleDelayStepMultiplier,
     snapSubtitleDelay,
@@ -203,9 +204,17 @@ const useSubtitles = ({
         return withFallbackLabels(player.subtitles);
     }, [player.subtitles]);
 
+    const filteredSubtitlesTracks = useMemo(() => {
+        return filterSubtitles(video.state.subtitlesTracks);
+    }, [video.state.subtitlesTracks]);
+
+    const filteredExtraSubtitlesTracks = useMemo(() => {
+        return filterSubtitles(video.state.extraSubtitlesTracks);
+    }, [video.state.extraSubtitlesTracks]);
+
     const allTracks = useMemo(() => {
-        return video.state.subtitlesTracks.concat(video.state.extraSubtitlesTracks);
-    }, [video.state.subtitlesTracks, video.state.extraSubtitlesTracks]);
+        return filteredSubtitlesTracks.concat(filteredExtraSubtitlesTracks);
+    }, [filteredSubtitlesTracks, filteredExtraSubtitlesTracks]);
 
     const hasTracks = allTracks.length > 0;
     const applySubtitleStyle = useCallback(() => {
@@ -393,8 +402,8 @@ const useSubtitles = ({
         const candidates = buildCandidates(player.streamState?.subtitleTrack, subtitlesEnabled, settings.subtitlesLanguage);
         const bestCandidate = resolveBestCandidate(
             candidates,
-            video.state.subtitlesTracks,
-            video.state.extraSubtitlesTracks,
+            filteredSubtitlesTracks,
+            filteredExtraSubtitlesTracks,
         );
         const selectedSource = video.state.selectedSubtitlesTrackId !== null ?
             'embedded'
@@ -450,6 +459,8 @@ const useSubtitles = ({
             source: trackToApply.source,
         };
     }, [
+        filteredExtraSubtitlesTracks,
+        filteredSubtitlesTracks,
         player.streamState,
         settings.subtitlesLanguage,
         setSubtitlesTrack,
@@ -553,8 +564,8 @@ const useSubtitles = ({
         const candidates = buildCandidates(player.streamState?.subtitleTrack, true, settings.subtitlesLanguage);
         const bestCandidate = resolveBestCandidate(
             candidates,
-            video.state.subtitlesTracks,
-            video.state.extraSubtitlesTracks,
+            filteredSubtitlesTracks,
+            filteredExtraSubtitlesTracks,
         );
         if (!bestCandidate) {
             trackSelectionLocked.current = false;
@@ -569,15 +580,15 @@ const useSubtitles = ({
             selectExtraTrack(bestCandidate.track);
     }, [
         disableSubtitles,
+        filteredExtraSubtitlesTracks,
+        filteredSubtitlesTracks,
         player.streamState,
         selectEmbeddedTrack,
         selectExtraTrack,
         settings.subtitlesLanguage,
         streamStateChanged,
-        video.state.extraSubtitlesTracks,
         video.state.selectedExtraSubtitlesTrackId,
         video.state.selectedSubtitlesTrackId,
-        video.state.subtitlesTracks,
     ]), !menusOpen);
 
     useShortcut('subtitlesMenu', useCallback(() => {
@@ -590,11 +601,11 @@ const useSubtitles = ({
     const menuProps = useMemo(() => ({
         subtitlesLanguage: settings.subtitlesLanguage,
         interfaceLanguage: settings.interfaceLanguage,
-        subtitlesTracks: video.state.subtitlesTracks,
+        subtitlesTracks: filteredSubtitlesTracks,
         selectedSubtitlesTrackId: video.state.selectedSubtitlesTrackId,
         subtitlesOffset: video.state.subtitlesOffset,
         subtitlesSize: video.state.subtitlesSize,
-        extraSubtitlesTracks: video.state.extraSubtitlesTracks,
+        extraSubtitlesTracks: filteredExtraSubtitlesTracks,
         selectedExtraSubtitlesTrackId: video.state.selectedExtraSubtitlesTrackId,
         extraSubtitlesOffset: video.state.extraSubtitlesOffset,
         hasExtraSubtitlesPreview: video.state.extraSubtitlesPreview.length > 0,
@@ -613,6 +624,8 @@ const useSubtitles = ({
         changeDelay,
         changeOffset,
         changeSize,
+        filteredExtraSubtitlesTracks,
+        filteredSubtitlesTracks,
         openLiveSync,
         selectEmbeddedTrack,
         selectExtraTrack,
@@ -622,13 +635,11 @@ const useSubtitles = ({
         video.state.extraSubtitlesOffset,
         video.state.extraSubtitlesPreview.length,
         video.state.extraSubtitlesSize,
-        video.state.extraSubtitlesTracks,
         video.state.assSubtitlesStylingActive,
         video.state.selectedExtraSubtitlesTrackId,
         video.state.selectedSubtitlesTrackId,
         video.state.subtitlesOffset,
         video.state.subtitlesSize,
-        video.state.subtitlesTracks,
     ]);
 
     const liveSyncMenuProps = useMemo(() => ({
