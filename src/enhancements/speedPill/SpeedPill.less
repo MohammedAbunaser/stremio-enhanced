@@ -1,0 +1,52 @@
+// Copyright (C) 2017-2026 Smart code 203358507
+
+.speed-pill {
+    position: absolute;
+    top: 2rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 1.05rem;
+    border-radius: 999px;
+    background: rgba(15, 15, 20, 0.78);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    user-select: none;
+    animation: speed-pill-enter 140ms ease-out;
+
+    .value {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .arrows {
+        opacity: 0.85;
+        font-size: 0.85em;
+    }
+}
+
+@keyframes speed-pill-enter {
+    from {
+        opacity: 0;
+        transform: translateX(-50%) scale(0.92);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(-50%) scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .speed-pill {
+        animation: none;
+    }
+}

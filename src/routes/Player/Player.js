@@ -42,6 +42,7 @@ const { default: useSubtitles } = require('./useSubtitles');
 const styles = require('./styles');
 const Video = require('./Video');
 const { default: Indicator } = require('./Indicator/Indicator');
+const { default: SpeedPill } = require('stremio/enhancements/speedPill/SpeedPill');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { DISMISS_INTRO_TIME, MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const { default: useMediaSession } = require('./useMediaSession');
@@ -234,13 +235,14 @@ const Player = () => {
     const VIDEO_SCALES = ['contain', 'cover', 'fill'];
     const VIDEO_SCALE_LABELS = { contain: t('PLAYER_SCALE_FIT'), cover: t('PLAYER_SCALE_CROP'), fill: t('PLAYER_SCALE_STRETCH') };
 
+    const playbackSpeedHold = usePlaybackSpeedHold(routeFocused && !menusOpen, video.state.stream, video.state.playbackSpeed, video.setPlaybackSpeed);
     const {
         start: startPlaybackSpeedHold,
         finish: finishPlaybackSpeedHold,
         cancel: cancelPlaybackSpeedHold,
         isActive: isPlaybackSpeedHoldActive,
         consumeClick: consumePlaybackSpeedHoldClick,
-    } = usePlaybackSpeedHold(routeFocused && !menusOpen, video.state.stream, video.state.playbackSpeed, video.setPlaybackSpeed);
+    } = playbackSpeedHold;
     const detailsHold = React.useRef(null);
     const controlBarRef = React.useRef(null);
 
@@ -1190,6 +1192,7 @@ const Player = () => {
                 videoState={video.state}
                 disabled={subtitlesMenuOpen || speedMenuOpen}
             />
+            <SpeedPill speed={playbackSpeedHold.holdingSpeed} />
             {
                 nextVideoPopupOpen ?
                     <NextVideoPopup

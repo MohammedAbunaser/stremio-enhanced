@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import useLiveRef from 'stremio/common/useLiveRef';
 
 type Source = 'keyboard' | 'pointer';
@@ -15,6 +15,7 @@ const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: 
     const speedRef = useLiveRef(playbackSpeed);
     const holdRef = useRef<Hold | null>(null);
     const suppressClickRef = useRef(false);
+    const [holdingSpeed, setHoldingSpeed] = useState<number | null>(null);
 
     const finish = useCallback((source?: Source) => {
         const hold = holdRef.current;
@@ -26,6 +27,7 @@ const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: 
             if (hold.source === 'pointer') suppressClickRef.current = true;
             setPlaybackSpeed(hold.speed);
         }
+        setHoldingSpeed(null);
         return hold.active ? 'held' : 'pending';
     }, [setPlaybackSpeed]);
 
@@ -42,6 +44,7 @@ const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: 
             hold.timer = null;
             hold.active = true;
             setPlaybackSpeed(2);
+            setHoldingSpeed(2);
         }, 400);
         holdRef.current = hold;
     }, [enabled, setPlaybackSpeed, speedRef]);
@@ -58,7 +61,7 @@ const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: 
         return cancel;
     }, [enabled, stream, cancel]);
 
-    return { start, finish, cancel, isActive, consumeClick };
+    return { start, finish, cancel, isActive, consumeClick, holdingSpeed };
 };
 
 export default usePlaybackSpeedHold;
