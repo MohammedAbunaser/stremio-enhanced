@@ -201,6 +201,7 @@ const Player = () => {
         video,
         settings,
         streamStateChanged,
+        metaItem: metaItemContent,
     });
 
     const {

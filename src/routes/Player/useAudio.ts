@@ -1,7 +1,14 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { languages } from 'stremio/common';
+import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
+import {
+    getSeriesAudioOverride,
+    type MetaLanguageInput,
+    resolveOriginalLanguage,
+    setSeriesAudioOverride,
+} from 'stremio/enhancements/originalAudio/resolveOriginalLanguage';
 
 type Args = {
     player: Player,
@@ -15,6 +22,7 @@ type Args = {
     },
     settings: Settings,
     streamStateChanged: (state: Partial<StreamState>) => void,
+    metaItem?: MetaLanguageInput | null,
 };
 
 const normalizeLanguage = (language?: string | null) => {
@@ -26,12 +34,35 @@ const normalizeLanguage = (language?: string | null) => {
     return (languages.find(value) ?? languages.find(value.toLowerCase()))?.code;
 };
 
+const findTrackForLanguage = (
+    tracks: AudioTrack[],
+    selected: AudioTrack | undefined,
+    languageCode: string | undefined,
+) => {
+    if (!languageCode) {
+        return undefined;
+    }
+
+    return selected && normalizeLanguage(selected.lang) === languageCode ?
+        selected
+        :
+        tracks.find((track) => normalizeLanguage(track.lang) === languageCode);
+};
+
 const findPreferredTrack = (
     tracks: AudioTrack[],
     selectedId: string | null,
     savedTrack: AudioTrackState | undefined,
     globalLanguage: string | null,
+    seriesOverride?: string | null,
+    originalLang?: string | null,
 ) => {
+    const selected = tracks.find((track) => track.id === selectedId);
+    const overrideTrack = findTrackForLanguage(tracks, selected, normalizeLanguage(seriesOverride));
+    if (overrideTrack) {
+        return overrideTrack;
+    }
+
     const preferredLanguage = normalizeLanguage(savedTrack?.language);
     const saved = tracks.find((track) => track.id === savedTrack?.id);
 
@@ -39,17 +70,13 @@ const findPreferredTrack = (
         return saved;
     }
 
-    const selected = tracks.find((track) => track.id === selectedId);
-    const languageOrder = [preferredLanguage, normalizeLanguage(globalLanguage)];
+    const languageOrder = [
+        preferredLanguage,
+        normalizeLanguage(originalLang),
+        normalizeLanguage(globalLanguage),
+    ];
     for (const language of languageOrder) {
-        if (!language) {
-            continue;
-        }
-
-        const track = selected && normalizeLanguage(selected.lang) === language ?
-            selected
-            :
-            tracks.find((track) => normalizeLanguage(track.lang) === language);
+        const track = findTrackForLanguage(tracks, selected, language);
         if (track) {
             return track;
         }
@@ -58,12 +85,23 @@ const findPreferredTrack = (
     return undefined;
 };
 
-const useAudio = ({ player, video, settings, streamStateChanged }: Args) => {
+const useAudio = ({ player, video, settings, streamStateChanged, metaItem }: Args) => {
     const videoRef = useRef(video);
     const trackSelectionLocked = useRef(false);
     const appliedTrack = useRef<string | null>(null);
+    const [preferOriginalAudio, setPreferOriginalAudio] = useState<boolean>(
+        () => getSetting('preferOriginalAudio')
+    );
 
     videoRef.current = video;
+
+    useEffect(() => {
+        return subscribeSettings((nextSettings) => {
+            setPreferOriginalAudio((prev) =>
+                prev === nextSettings.preferOriginalAudio ? prev : nextSettings.preferOriginalAudio
+            );
+        });
+    }, []);
 
     const selectTrack = useCallback((id: string) => {
         const currentVideo = videoRef.current;
@@ -77,7 +115,10 @@ const useAudio = ({ player, video, settings, streamStateChanged }: Args) => {
         appliedTrack.current = id;
         currentVideo.setAudioTrack(id);
         streamStateChanged({ audioTrack: { id, ...(language ? { language } : {}) } });
-    }, [streamStateChanged]);
+        if (metaItem?.id && language) {
+            setSeriesAudioOverride(metaItem.id, language);
+        }
+    }, [metaItem?.id, streamStateChanged]);
 
     useEffect(() => {
         trackSelectionLocked.current = false;
@@ -89,11 +130,15 @@ const useAudio = ({ player, video, settings, streamStateChanged }: Args) => {
             return;
         }
 
+        const seriesOverride = preferOriginalAudio ? getSeriesAudioOverride(metaItem?.id) : null;
+        const originalLang = preferOriginalAudio ? resolveOriginalLanguage(metaItem ?? null) : null;
         const track = findPreferredTrack(
             video.state.audioTracks,
             video.state.selectedAudioTrackId,
             player.streamState?.audioTrack,
             settings.audioLanguage,
+            seriesOverride,
+            originalLang,
         );
         if (!track) {
             appliedTrack.current = null;
@@ -107,7 +152,9 @@ const useAudio = ({ player, video, settings, streamStateChanged }: Args) => {
         videoRef.current.setAudioTrack(track.id);
         appliedTrack.current = track.id;
     }, [
+        metaItem,
         player.streamState,
+        preferOriginalAudio,
         settings.audioLanguage,
         video.state.audioTracks,
         video.state.selectedAudioTrackId,
