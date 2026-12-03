@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CONSTANTS, getKeyboardShortcutKeys, languages, useFileDropListener, useInterval, useShortcut, useTimeout, useToast } from 'stremio/common';
-import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
+import { getSetting, subscribeSettings, type SubtitleStyleSettings } from 'stremio/enhancements/config';
 import { filterSubtitles } from 'stremio/enhancements/subtitleFilter/filterSubtitles';
+import { applyCustomSubtitleStyle } from 'stremio/enhancements/subtitleStyle/applyCustomSubtitleStyle';
 import { useAutoSync } from 'stremio/enhancements/subtitleSync/useAutoSync';
 import {
     getSubtitleDelayStepMultiplier,
@@ -172,6 +173,18 @@ const findCandidateRank = (
     return candidates.findIndex((candidate) => candidateMatchesTrack(candidate, source, track));
 };
 
+const areSubtitleStylesEqual = (a: SubtitleStyleSettings, b: SubtitleStyleSettings): boolean => (
+    a.fontFamily === b.fontFamily &&
+    a.fontSize === b.fontSize &&
+    a.textColor === b.textColor &&
+    a.shadowEnabled === b.shadowEnabled &&
+    a.outlineEnabled === b.outlineEnabled &&
+    a.outlineWidth === b.outlineWidth &&
+    a.outlineColor === b.outlineColor &&
+    a.backgroundColor === b.backgroundColor &&
+    a.bottomOffset === b.bottomOffset
+);
+
 const useSubtitles = ({
     player,
     video,
@@ -212,10 +225,12 @@ const useSubtitles = ({
     const [suppressSubtitlesLoadedToast, setSuppressSubtitlesLoadedToast] = useState<boolean>(
         () => getSetting('suppressSubtitlesLoadedToast')
     );
+    const prevSubtitleStyleRef = useRef<SubtitleStyleSettings | null>(null);
     const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
     const [loadedExtraTrackId, setLoadedExtraTrackId] = useState<string | null>(null);
 
     useEffect(() => {
+        prevSubtitleStyleRef.current = getSetting('subtitleStyle');
         return subscribeSettings((nextSettings) => {
             setAllowedSubtitleLanguages((prev) => {
                 if (
@@ -229,6 +244,11 @@ const useSubtitles = ({
             setSuppressSubtitlesLoadedToast((prev) => (
                 prev === nextSettings.suppressSubtitlesLoadedToast ? prev : nextSettings.suppressSubtitlesLoadedToast
             ));
+            const prevStyle = prevSubtitleStyleRef.current;
+            if (!prevStyle || !areSubtitleStylesEqual(prevStyle, nextSettings.subtitleStyle)) {
+                prevSubtitleStyleRef.current = nextSettings.subtitleStyle;
+                applyCustomSubtitleStyle(videoRef.current, nextSettings.subtitleStyle);
+            }
         });
     }, []);
 
@@ -255,6 +275,7 @@ const useSubtitles = ({
         currentVideo.setSubtitlesBackgroundColor(currentSettings.subtitlesBackgroundColor);
         currentVideo.setSubtitlesOutlineColor(currentSettings.subtitlesOutlineColor);
         currentVideo.setSubtitlesBold(currentSettings.subtitlesBold);
+        applyCustomSubtitleStyle(currentVideo);
     }, []);
 
     const rememberTrack = useCallback((track: SubtitleTrack, embedded: boolean) => {
