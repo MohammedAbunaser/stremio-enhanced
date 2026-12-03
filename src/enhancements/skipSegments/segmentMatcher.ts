@@ -20,6 +20,9 @@ export type SkipAction = {
 const CACHE_STORAGE_KEY = 'stremio_nuvio_skip_cache_v1';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 200;
+export const MAL_CACHE_STORAGE_KEY = 'stremio_nuvio_mal_id_cache_v1';
+const MAL_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_MAL_CACHE_ENTRIES = 500;
 const FETCH_TIMEOUT_MS = 4000;
 
 type CacheEntry = {
@@ -28,6 +31,13 @@ type CacheEntry = {
 };
 
 type CacheMap = Record<string, CacheEntry>;
+
+type MalCacheEntry = {
+    timestamp: number;
+    malId: number | null;
+};
+
+type MalCacheMap = Record<string, MalCacheEntry>;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -117,6 +127,71 @@ const writeCacheEntry = (cacheKey: string, segments: SkipSegment[]): void => {
         }
 
         storage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cache));
+    } catch {
+        // Ignore storage quota or security errors.
+    }
+};
+
+const readMalCache = (): MalCacheMap => {
+    const storage = getStorage();
+    if (!storage) {
+        return {};
+    }
+
+    try {
+        const raw = storage.getItem(MAL_CACHE_STORAGE_KEY);
+        if (!raw) {
+            return {};
+        }
+        const parsed = JSON.parse(raw);
+        if (!isPlainObject(parsed)) {
+            return {};
+        }
+
+        const now = Date.now();
+        const valid: MalCacheMap = {};
+        for (const [key, entry] of Object.entries(parsed)) {
+            if (
+                isPlainObject(entry) &&
+                typeof entry.timestamp === 'number' &&
+                Number.isFinite(entry.timestamp) &&
+                now - entry.timestamp < MAL_CACHE_TTL_MS &&
+                (entry.malId === null || (typeof entry.malId === 'number' && Number.isFinite(entry.malId) && entry.malId > 0))
+            ) {
+                valid[key] = {
+                    timestamp: entry.timestamp,
+                    malId: entry.malId === null ? null : Math.trunc(entry.malId),
+                };
+            }
+        }
+        return valid;
+    } catch {
+        return {};
+    }
+};
+
+const writeMalCacheEntry = (cacheKey: string, malId: number | null): void => {
+    const storage = getStorage();
+    if (!storage) {
+        return;
+    }
+
+    try {
+        const cache = readMalCache();
+        cache[cacheKey] = {
+            timestamp: Date.now(),
+            malId,
+        };
+
+        const keys = Object.keys(cache);
+        if (keys.length > MAX_MAL_CACHE_ENTRIES) {
+            keys.sort((a, b) => cache[a].timestamp - cache[b].timestamp);
+            for (let i = 0; i < keys.length - MAX_MAL_CACHE_ENTRIES; i++) {
+                delete cache[keys[i]];
+            }
+        }
+
+        storage.setItem(MAL_CACHE_STORAGE_KEY, JSON.stringify(cache));
     } catch {
         // Ignore storage quota or security errors.
     }
@@ -438,6 +513,109 @@ export const mergeSkipSegments = (
     return merged;
 };
 
+const extractMalIdFromArmPayload = (data: unknown, season?: number): number | null => {
+    let entry: unknown = data;
+    if (Array.isArray(data)) {
+        if (data.length === 0) {
+            return null;
+        }
+        const seasonIndex = Math.max(0, (typeof season === 'number' && Number.isFinite(season) ? season : 1) - 1);
+        entry = data[seasonIndex] ?? data[0];
+    }
+
+    if (!isPlainObject(entry)) {
+        return null;
+    }
+
+    const rawMalId = entry.myanimelist;
+    if (typeof rawMalId === 'number' && Number.isFinite(rawMalId) && rawMalId > 0) {
+        return Math.trunc(rawMalId);
+    }
+    if (typeof rawMalId === 'string' && /^\d+$/.test(rawMalId.trim())) {
+        const parsed = Number.parseInt(rawMalId.trim(), 10);
+        return parsed > 0 ? parsed : null;
+    }
+
+    return null;
+};
+
+export const resolveMalId = async (
+    imdbId: string,
+    season?: number,
+    signal?: AbortSignal
+): Promise<number | null> => {
+    const trimmedId = typeof imdbId === 'string' ? imdbId.trim() : '';
+    if (!trimmedId || signal?.aborted) {
+        return null;
+    }
+
+    if (trimmedId.startsWith('mal:')) {
+        const raw = trimmedId.slice(4).trim();
+        if (/^\d+$/.test(raw)) {
+            const parsed = Number.parseInt(raw, 10);
+            return parsed > 0 ? parsed : null;
+        }
+        return null;
+    }
+
+    let armUrl: string | null = null;
+    if (trimmedId.startsWith('tt')) {
+        armUrl = `https://arm.haglund.dev/api/v2/imdb?id=${encodeURIComponent(trimmedId)}`;
+    } else if (trimmedId.startsWith('kitsu:')) {
+        const kitsuId = trimmedId.slice('kitsu:'.length).split(':')[0].trim();
+        if (!kitsuId) {
+            return null;
+        }
+        armUrl = `https://arm.haglund.dev/api/v2/kitsu?id=${encodeURIComponent(kitsuId)}`;
+    }
+
+    if (!armUrl) {
+        return null;
+    }
+
+    const normalizedSeason = typeof season === 'number' && Number.isFinite(season) ? season : undefined;
+    const cacheKey = `${trimmedId}|${normalizedSeason ?? ''}`;
+    const cache = readMalCache();
+    if (Object.prototype.hasOwnProperty.call(cache, cacheKey)) {
+        return cache[cacheKey].malId;
+    }
+
+    const res = await fetchJsonWithTimeout(armUrl, FETCH_TIMEOUT_MS, signal);
+    if (!res) {
+        return null;
+    }
+
+    if (!res.ok) {
+        if (res.status === 404 && !signal?.aborted) {
+            writeMalCacheEntry(cacheKey, null);
+        }
+        return null;
+    }
+
+    const malId = extractMalIdFromArmPayload(res.data, normalizedSeason);
+    if (!signal?.aborted) {
+        writeMalCacheEntry(cacheKey, malId);
+    }
+    return malId;
+};
+
+const fetchAniSkipSegments = (
+    malId: string | number,
+    episode: number,
+    signal?: AbortSignal
+): Promise<{ responded: boolean; segments: SkipSegment[] }> => {
+    const aniSkipUrl = `https://api.aniskip.com/v2/skip-times/${encodeURIComponent(String(malId))}/${episode}?types=op&types=ed&types=recap&episodeLength=0`;
+    return fetchJsonWithTimeout(aniSkipUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
+        if (!res) {
+            return { responded: false, segments: [] };
+        }
+        return {
+            responded: res.ok || res.status === 404,
+            segments: res.ok ? parseAniSkipPayload(res.data) : [],
+        };
+    });
+};
+
 export const fetchEpisodeSkipSegments = async (
     imdbId: string,
     season?: number,
@@ -446,19 +624,20 @@ export const fetchEpisodeSkipSegments = async (
     malId?: number | string | null
 ): Promise<SkipSegment[]> => {
     const trimmedId = typeof imdbId === 'string' ? imdbId.trim() : '';
-    const resolvedMalId =
+    const explicitMalId =
         malId !== null && malId !== undefined && String(malId).trim() !== ''
             ? String(malId).trim()
             : trimmedId.startsWith('mal:')
                 ? trimmedId.slice(4).trim()
                 : null;
     const isImdbId = trimmedId.startsWith('tt');
+    const isKitsuId = trimmedId.startsWith('kitsu:');
 
-    if (!isImdbId && !resolvedMalId) {
+    if (!isImdbId && !isKitsuId && !explicitMalId) {
         return [];
     }
 
-    const cacheKey = `${trimmedId}|${resolvedMalId ?? ''}|${season ?? ''}|${episode ?? ''}`;
+    const cacheKey = `${trimmedId}|${explicitMalId ?? ''}|${season ?? ''}|${episode ?? ''}`;
     const cache = readCache();
     if (cache[cacheKey]) {
         return cache[cacheKey].segments;
@@ -488,19 +667,19 @@ export const fetchEpisodeSkipSegments = async (
         );
     }
 
-    if (resolvedMalId && typeof episode === 'number' && Number.isFinite(episode)) {
-        const aniSkipUrl = `https://api.aniskip.com/v2/skip-times/${encodeURIComponent(resolvedMalId)}/${episode}?types=op&types=ed&types=recap&episodeLength=0`;
-        requests.push(
-            fetchJsonWithTimeout(aniSkipUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
-                if (!res) {
-                    return { responded: false, segments: [] };
-                }
-                return {
-                    responded: res.ok || res.status === 404,
-                    segments: res.ok ? parseAniSkipPayload(res.data) : [],
-                };
-            })
-        );
+    if (typeof episode === 'number' && Number.isFinite(episode)) {
+        if (explicitMalId) {
+            requests.push(fetchAniSkipSegments(explicitMalId, episode, signal));
+        } else if (isImdbId || isKitsuId) {
+            requests.push(
+                resolveMalId(trimmedId, season, signal).then((lookedUpMalId) => {
+                    if (!lookedUpMalId || signal?.aborted) {
+                        return { responded: false, segments: [] };
+                    }
+                    return fetchAniSkipSegments(lookedUpMalId, episode, signal);
+                })
+            );
+        }
     }
 
     if (requests.length === 0) {

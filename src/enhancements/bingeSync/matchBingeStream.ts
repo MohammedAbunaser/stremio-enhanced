@@ -46,3 +46,57 @@ export const matchBingeStream = <T extends BingeStream>(
 
     return null;
 };
+
+export const buildAddonStreamUrl = (
+    streamTransportUrl?: string | null,
+    type?: string | null,
+    videoId?: string | null
+): string | null => {
+    if (
+        typeof streamTransportUrl !== 'string' ||
+        typeof type !== 'string' ||
+        typeof videoId !== 'string'
+    ) {
+        return null;
+    }
+
+    const trimmedTransport = streamTransportUrl.trim();
+    const trimmedType = type.trim();
+    const trimmedVideoId = videoId.trim();
+    if (!trimmedTransport || !trimmedType || !trimmedVideoId) {
+        return null;
+    }
+
+    const baseUrl = trimmedTransport
+        .replace(/\/manifest\.json(?:\?.*)?$/i, '')
+        .replace(/\/+$/, '');
+    if (!baseUrl) {
+        return null;
+    }
+
+    return `${baseUrl}/stream/${encodeURIComponent(trimmedType)}/${encodeURIComponent(trimmedVideoId)}.json`;
+};
+
+export type PlayerRouteParams = {
+    encodedStream: string;
+    streamTransportUrl?: string | null;
+    metaTransportUrl?: string | null;
+    type?: string | null;
+    id?: string | null;
+    videoId?: string | null;
+};
+
+export const buildPlayerRoutePath = ({
+    encodedStream,
+    streamTransportUrl,
+    metaTransportUrl,
+    type,
+    id,
+    videoId,
+}: PlayerRouteParams): string => {
+    const encoded = encodeURIComponent(encodedStream);
+    if (streamTransportUrl && metaTransportUrl && type && id && videoId) {
+        return `/player/${encoded}/${encodeURIComponent(streamTransportUrl)}/${encodeURIComponent(metaTransportUrl)}/${encodeURIComponent(type)}/${encodeURIComponent(id)}/${encodeURIComponent(videoId)}`;
+    }
+    return `/player/${encoded}`;
+};

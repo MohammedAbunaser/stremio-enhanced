@@ -6,7 +6,7 @@ import { alignCues, parseSubtitleCues, type Cue } from './cueAlign.ts';
 
 const FETCH_SUBTITLE_TIMEOUT_MS = 4000;
 const HELPER_HEALTH_TIMEOUT_MS = 2000;
-const HELPER_SYNC_TIMEOUT_MS = 5000;
+const HELPER_SYNC_TIMEOUT_MS = 12000;
 const MIN_CONFIDENCE = 0.35;
 const MIN_OFFSET_MS = 150;
 const MIN_CUES = 5;
@@ -143,7 +143,7 @@ export const useAutoSync = ({
     const referenceCuesRef = useRef(referenceCues);
     referenceCuesRef.current = referenceCues;
 
-    const lastSyncedRef = useRef<{ stream: unknown; trackId: string } | null>(null);
+    const lastSyncedRef = useRef<{ stream: unknown; trackId: string; streamUrl: string | null } | null>(null);
 
     useEffect(() => {
         return subscribeSettings((nextSettings) => {
@@ -191,7 +191,12 @@ export const useAutoSync = ({
         }
 
         const lastSynced = lastSyncedRef.current;
-        if (lastSynced !== null && lastSynced.stream === stream && lastSynced.trackId === selectedTrackId) {
+        if (
+            lastSynced !== null &&
+            lastSynced.stream === stream &&
+            lastSynced.trackId === selectedTrackId &&
+            lastSynced.streamUrl === streamUrl
+        ) {
             return;
         }
 
@@ -309,16 +314,42 @@ export const useAutoSync = ({
                     return;
                 }
 
-                const syncData = (await syncRes.json()) as { offsetMs?: unknown };
+                const syncData = (await syncRes.json()) as {
+                    offsetMs?: unknown;
+                    scale?: unknown;
+                    confidence?: unknown;
+                };
+                const confidence =
+                    typeof syncData?.confidence === 'number' && Number.isFinite(syncData.confidence)
+                        ? syncData.confidence
+                        : 1;
                 if (
+                    confidence >= MIN_CONFIDENCE &&
                     typeof syncData?.offsetMs === 'number' &&
-                    Number.isFinite(syncData.offsetMs) &&
-                    Math.abs(syncData.offsetMs) >= MIN_OFFSET_MS
+                    Number.isFinite(syncData.offsetMs)
                 ) {
-                    const roundedOffset = Math.round(syncData.offsetMs);
-                    onDelayChangedRef.current(roundedOffset);
-                    setAutoSyncStatus(formatSyncStatus(roundedOffset));
-                    return;
+                    const activeTimeMs =
+                        typeof currentTimeMsRef.current === 'number' &&
+                        Number.isFinite(currentTimeMsRef.current) &&
+                        currentTimeMsRef.current >= 0
+                            ? currentTimeMsRef.current
+                            : 0;
+                    const scale =
+                        typeof syncData.scale === 'number' &&
+                        Number.isFinite(syncData.scale) &&
+                        syncData.scale > 0
+                            ? syncData.scale
+                            : 1;
+                    const effectiveOffsetMs =
+                        scale !== 1
+                            ? syncData.offsetMs + activeTimeMs * (scale - 1)
+                            : syncData.offsetMs;
+                    const roundedOffset = Math.round(effectiveOffsetMs);
+                    if (Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
+                        onDelayChangedRef.current(roundedOffset);
+                        setAutoSyncStatus(formatSyncStatus(roundedOffset));
+                        return;
+                    }
                 }
 
                 setAutoSyncStatus(null);
@@ -329,7 +360,7 @@ export const useAutoSync = ({
                 }
             } finally {
                 if (!controller.signal.aborted) {
-                    lastSyncedRef.current = { stream, trackId: selectedTrackId };
+                    lastSyncedRef.current = { stream, trackId: selectedTrackId, streamUrl };
                 }
             }
         };

@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    buildAddonStreamUrl,
+    buildPlayerRoutePath,
     extractBingeGroup,
     matchBingeStream,
     type BingeStream,
@@ -78,5 +80,30 @@ describe('enhancements/bingeSync/matchBingeStream', () => {
         assert.equal(extractBingeGroup({ behaviorHints: { bingeGroup: '' } }), null);
         assert.equal(extractBingeGroup(null), null);
         assert.equal(extractBingeGroup(undefined), null);
+    });
+
+    it('builds addon stream URLs and full /player/ binge routes safely', () => {
+        assert.equal(
+            buildAddonStreamUrl('https://torrentio.strem.fun/qualityfilter=cam/manifest.json', 'series', 'tt0944947:1:2'),
+            'https://torrentio.strem.fun/qualityfilter=cam/stream/series/tt0944947%3A1%3A2.json'
+        );
+        assert.equal(buildAddonStreamUrl('', 'series', 'tt0944947:1:2'), null);
+
+        assert.equal(
+            buildPlayerRoutePath({
+                encodedStream: 'eAE/abc==',
+                streamTransportUrl: 'https://addon.example/manifest.json',
+                metaTransportUrl: 'https://v3-cinemeta.strem.io/manifest.json',
+                type: 'series',
+                id: 'tt0944947',
+                videoId: 'tt0944947:1:2',
+            }),
+            '/player/eAE%2Fabc%3D%3D/https%3A%2F%2Faddon.example%2Fmanifest.json/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/series/tt0944947/tt0944947%3A1%3A2'
+        );
+
+        assert.equal(
+            buildPlayerRoutePath({ encodedStream: 'eAEabc==' }),
+            '/player/eAEabc%3D%3D'
+        );
     });
 });

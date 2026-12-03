@@ -45,6 +45,7 @@ const { default: Indicator } = require('./Indicator/Indicator');
 const { default: SpeedPill } = require('stremio/enhancements/speedPill/SpeedPill');
 const { useSkipSegments } = require('stremio/enhancements/skipSegments/useSkipSegments');
 const { useNextEpisodePreload } = require('stremio/enhancements/nextEpisode/useNextEpisodePreload');
+const { matchBingeStream, buildAddonStreamUrl, buildPlayerRoutePath } = require('stremio/enhancements/bingeSync/matchBingeStream');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const { default: useMediaSession } = require('./useMediaSession');
@@ -131,19 +132,6 @@ const Player = () => {
     const [nextVideoPopupDismissal, setNextVideoPopupDismissal] = React.useState(null);
     const nextVideoPopupDismissed = nextVideoPopupDismissal !== null && nextVideoPopupDismissal.stream === video.state.stream &&
         (!isEpg || nextVideoPopupDismissal.programId === currentEpgVideo?.id);
-    const outro = Number.isFinite(player.introOutro?.outro) && Number.isFinite(video.state.duration) &&
-        player.introOutro.outro > 0 && video.state.duration - player.introOutro.outro >= MINIMUM_OUTRO_DURATION ?
-        player.introOutro.outro : null;
-    const liveEpgRange = currentEpgVideo === null ? null : getEpgTimeRange(currentEpgVideo);
-    const nextVideoRemainingTime = isEpg ?
-        liveEpgRange === null ? null : liveEpgRange.endTime - epgNow
-        :
-        video.state.time === null || video.state.duration === null ? null : video.state.duration - video.state.time;
-    const nextVideoPopupOpen = upcomingVideo !== null &&
-        !nextVideoPopupDismissed && settings.bingeWatching && settings.nextVideoNotificationDuration > 0 &&
-        ((outro !== null && video.state.time !== null && video.state.time >= outro) ||
-            (nextVideoRemainingTime !== null && nextVideoRemainingTime > 0 &&
-                nextVideoRemainingTime <= settings.nextVideoNotificationDuration));
     const commitSeek = React.useCallback((time) => {
         if (!canSeek) {
             return;
@@ -168,6 +156,7 @@ const Player = () => {
     });
     const {
         activeAction: activeSkipAction,
+        outroStartMs: skipOutroStartMs,
         dismissCurrent: dismissSkipSegment,
         skipCurrent: triggerSkipSegment,
     } = useSkipSegments({
@@ -180,6 +169,25 @@ const Player = () => {
         extraSubtitlesPreview: video.state.extraSubtitlesPreview,
         onSeekMs: onSeekRequested,
     });
+    const hasRealOutro = !isEpg && Number.isFinite(skipOutroStartMs) && Number.isFinite(video.state.duration) &&
+        skipOutroStartMs > 0 && video.state.duration - skipOutroStartMs >= MINIMUM_OUTRO_DURATION;
+    const fallbackOutro = Number.isFinite(player.introOutro?.outro) && Number.isFinite(video.state.duration) &&
+        player.introOutro.outro > 0 && video.state.duration - player.introOutro.outro >= MINIMUM_OUTRO_DURATION ?
+        player.introOutro.outro : null;
+    const outro = hasRealOutro ? skipOutroStartMs : fallbackOutro;
+    const liveEpgRange = currentEpgVideo === null ? null : getEpgTimeRange(currentEpgVideo);
+    const nextVideoRemainingTime = isEpg ?
+        liveEpgRange === null ? null : liveEpgRange.endTime - epgNow
+        :
+        video.state.time === null || video.state.duration === null ? null : video.state.duration - video.state.time;
+    const nextVideoPopupOpen = upcomingVideo !== null &&
+        !nextVideoPopupDismissed && settings.bingeWatching && settings.nextVideoNotificationDuration > 0 &&
+        (hasRealOutro ?
+            video.state.time !== null && video.state.time >= outro
+            :
+            ((outro !== null && video.state.time !== null && video.state.time >= outro) ||
+                (nextVideoRemainingTime !== null && nextVideoRemainingTime > 0 &&
+                    nextVideoRemainingTime <= settings.nextVideoNotificationDuration)));
     const nextVideoPopupVisible = nextVideoPopupOpen && activeSkipAction === null;
     const [sideDrawerOpen, , closeSideDrawer, toggleSideDrawer] = useBinaryState(false);
     const [buttonsMenuOpen, , closeButtonsMenu, toggleButtonsMenu] = useBinaryState(false);
@@ -286,26 +294,168 @@ const Player = () => {
 
     const HOLD_DELAY = 400;
 
-    const handleNextVideoNavigation = React.useCallback((deepLinks, bingeWatching, ended) => {
-        if (ended) {
-            if (bingeWatching) {
-                if (deepLinks.player) {
-                    navigate(toPath(deepLinks.player), { replace: true });
-                } else if (deepLinks.metaDetailsStreams) {
-                    navigate(toPath(deepLinks.metaDetailsStreams), { replace: true });
-                }
-            } else {
-                goBack();
-            }
+    const activeBingeGroup = player.selected?.stream?.behaviorHints?.bingeGroup ??
+        (player.stream?.type === 'Ready' ? player.stream.content?.behaviorHints?.bingeGroup : null) ??
+        null;
+    const activeStreamType = urlParams.type ?? metaItemContent?.type ?? null;
+    const activeMetaTransportUrl = urlParams.metaTransportUrl ?? player.selected?.metaRequest?.base ?? null;
+    const activeMetaId = urlParams.id ?? metaItemContent?.id ?? null;
 
-        } else {
-            if (deepLinks.player) {
-                navigate(toPath(deepLinks.player), { replace: true });
-            } else if (deepLinks.metaDetailsStreams) {
+    const currentStreamRef = React.useRef(video.state.stream);
+    currentStreamRef.current = video.state.stream;
+    const unmountedRef = React.useRef(false);
+    const preloadedNextBingeRef = React.useRef(null);
+    const pendingBingeResolveRef = React.useRef(null);
+    const navigatingNextRef = React.useRef(false);
+
+    React.useEffect(() => {
+        navigatingNextRef.current = false;
+        preloadedNextBingeRef.current = null;
+        if (pendingBingeResolveRef.current) {
+            pendingBingeResolveRef.current.controller.abort();
+            pendingBingeResolveRef.current = null;
+        }
+    }, [video.state.stream]);
+
+    React.useEffect(() => {
+        unmountedRef.current = false;
+        return () => {
+            unmountedRef.current = true;
+            if (pendingBingeResolveRef.current) {
+                pendingBingeResolveRef.current.controller.abort();
+                pendingBingeResolveRef.current = null;
+            }
+        };
+    }, []);
+
+    const resolveBingePlayerPath = React.useCallback(async (nextVideoItem) => {
+        const nextVideoId = nextVideoItem?.id;
+        if (!nextVideoId || !urlParams.streamTransportUrl || !activeBingeGroup || !activeStreamType) {
+            return null;
+        }
+
+        const streamAtStart = currentStreamRef.current;
+        if (
+            preloadedNextBingeRef.current &&
+            preloadedNextBingeRef.current.stream === streamAtStart &&
+            preloadedNextBingeRef.current.nextVideoId === nextVideoId
+        ) {
+            return preloadedNextBingeRef.current.path;
+        }
+
+        if (
+            pendingBingeResolveRef.current &&
+            pendingBingeResolveRef.current.stream === streamAtStart &&
+            pendingBingeResolveRef.current.nextVideoId === nextVideoId
+        ) {
+            return pendingBingeResolveRef.current.promise;
+        }
+
+        const streamUrl = buildAddonStreamUrl(urlParams.streamTransportUrl, activeStreamType, nextVideoId);
+        if (!streamUrl) {
+            return null;
+        }
+
+        const controller = new AbortController();
+        const timeoutId = globalThis.setTimeout(() => {
+            controller.abort();
+        }, 4000);
+
+        const promise = (async () => {
+            try {
+                const response = await fetch(streamUrl, {
+                    method: 'GET',
+                    signal: controller.signal,
+                });
+                if (!response.ok || controller.signal.aborted) {
+                    return null;
+                }
+                const data = await response.json();
+                if (controller.signal.aborted) {
+                    return null;
+                }
+                const streams = Array.isArray(data?.streams) ? data.streams : [];
+                const matched = matchBingeStream(streams, activeBingeGroup);
+                if (!matched) {
+                    return null;
+                }
+                const encodedStream = await core.transport.encodeStream(matched);
+                if (typeof encodedStream !== 'string' || encodedStream.length === 0 || controller.signal.aborted) {
+                    return null;
+                }
+                const playerPath = buildPlayerRoutePath({
+                    encodedStream,
+                    streamTransportUrl: urlParams.streamTransportUrl,
+                    metaTransportUrl: activeMetaTransportUrl,
+                    type: activeStreamType,
+                    id: activeMetaId,
+                    videoId: nextVideoId,
+                });
+                if (!unmountedRef.current && currentStreamRef.current === streamAtStart) {
+                    preloadedNextBingeRef.current = {
+                        stream: streamAtStart,
+                        nextVideoId,
+                        path: playerPath,
+                    };
+                }
+                return playerPath;
+            } catch {
+                return null;
+            } finally {
+                globalThis.clearTimeout(timeoutId);
+                if (pendingBingeResolveRef.current?.promise === promise) {
+                    pendingBingeResolveRef.current = null;
+                }
+            }
+        })();
+
+        pendingBingeResolveRef.current = {
+            stream: streamAtStart,
+            nextVideoId,
+            promise,
+            controller,
+        };
+
+        return promise;
+    }, [urlParams.streamTransportUrl, activeBingeGroup, activeStreamType, activeMetaTransportUrl, activeMetaId, core.transport]);
+
+    const handleNextVideoNavigation = React.useCallback(async (nextVideoItem, bingeWatching, isEnded) => {
+        if (isEnded && !bingeWatching) {
+            nextVideo();
+            goBack();
+            return;
+        }
+
+        const deepLinks = nextVideoItem?.deepLinks;
+        if (deepLinks?.player) {
+            nextVideo();
+            navigate(toPath(deepLinks.player), { replace: true });
+            return;
+        }
+
+        if (navigatingNextRef.current) {
+            return;
+        }
+        navigatingNextRef.current = true;
+        const streamAtStart = currentStreamRef.current;
+
+        try {
+            const resolvedPath = await resolveBingePlayerPath(nextVideoItem);
+            if (unmountedRef.current || currentStreamRef.current !== streamAtStart) {
+                return;
+            }
+            nextVideo();
+            if (resolvedPath) {
+                navigate(resolvedPath, { replace: true });
+            } else if (deepLinks?.metaDetailsStreams) {
                 navigate(toPath(deepLinks.metaDetailsStreams), { replace: true });
             }
+        } finally {
+            if (!unmountedRef.current && currentStreamRef.current === streamAtStart) {
+                navigatingNextRef.current = false;
+            }
         }
-    }, [navigate, goBack]);
+    }, [navigate, goBack, nextVideo, resolveBingePlayerPath]);
 
     const onEnded = React.useCallback(() => {
         ended();
@@ -315,14 +465,11 @@ const Player = () => {
         }
 
         if (player.nextVideo !== null) {
-            nextVideo();
-
-            const deepLinks = player.nextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, true);
+            void handleNextVideoNavigation(player.nextVideo, profile.settings.bingeWatching, true);
         } else {
             goBack();
         }
-    }, [isEpg, player.nextVideo, profile.settings.bingeWatching, handleNextVideoNavigation, ended, nextVideo, goBack]);
+    }, [isEpg, player.nextVideo, profile.settings.bingeWatching, handleNextVideoNavigation, ended, goBack]);
 
     const onError = React.useCallback((error) => {
         console.error('Player', error);
@@ -427,12 +574,9 @@ const Player = () => {
 
         if (player.nextVideo !== null) {
             cancelKeyboardSeek();
-            nextVideo();
-
-            const deepLinks = player.nextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, false);
+            void handleNextVideoNavigation(player.nextVideo, profile.settings.bingeWatching, false);
         }
-    }, [player.nextVideo, isEpg, handleNextVideoNavigation, profile.settings, cancelKeyboardSeek, nextVideo]);
+    }, [player.nextVideo, isEpg, handleNextVideoNavigation, profile.settings.bingeWatching, cancelKeyboardSeek]);
 
     const {
         preloadedReady: nextEpisodePreloadedReady,
@@ -451,9 +595,21 @@ const Player = () => {
         streamKey: video.state.stream,
         currentStream: player.selected?.stream ?? null,
         nextVideoDeepLinkPlayer: player.nextVideo?.deepLinks?.player ?? null,
-        libraryBingeGroup: player.selected?.stream?.behaviorHints?.bingeGroup ?? null,
+        libraryBingeGroup: activeBingeGroup,
         onPlayNext: onNextVideoRequested,
     });
+
+    React.useEffect(() => {
+        if (
+            !isEpg &&
+            settings.bingeWatching &&
+            nextEpisodePreloadedReady &&
+            player.nextVideo !== null &&
+            !player.nextVideo.deepLinks?.player
+        ) {
+            void resolveBingePlayerPath(player.nextVideo);
+        }
+    }, [isEpg, settings.bingeWatching, nextEpisodePreloadedReady, player.nextVideo, resolveBingePlayerPath]);
 
     const onDismissNextVideoPopup = React.useCallback(() => {
         cancelNextEpisodeCountdown();
@@ -900,11 +1056,9 @@ const Player = () => {
     useShortcut('playNext', React.useCallback(() => {
         closeMenus();
         if (!isEpg && player.nextVideo !== null) {
-            nextVideo();
-            const deepLinks = player.nextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, false, false);
+            void handleNextVideoNavigation(player.nextVideo, false, false);
         }
-    }, [isEpg, closeMenus, player.nextVideo, nextVideo, handleNextVideoNavigation]));
+    }, [isEpg, closeMenus, player.nextVideo, handleNextVideoNavigation]));
 
     useShortcut('exit', React.useCallback(() => {
         closeMenus();

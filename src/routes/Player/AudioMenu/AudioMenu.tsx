@@ -12,6 +12,50 @@ type Props = {
     onAudioTrackSelected: (id: string) => void,
 };
 
+const englishLanguageNames = typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
+    ? new Intl.DisplayNames(['en'], { type: 'language' })
+    : null;
+
+const BCP47_LIKE_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
+
+const formatAudioLanguage = (lang: string): string => {
+    const trimmed = typeof lang === 'string' ? lang.trim() : '';
+    if (!trimmed) {
+        return languages.label(lang);
+    }
+
+    const found = languages.find(trimmed) ?? languages.find(trimmed.toLowerCase());
+    if (found) {
+        if (englishLanguageNames) {
+            const candidateCode = found.alpha2 || found['2T'] || found.code || found.ietf;
+            if (candidateCode) {
+                try {
+                    const displayName = englishLanguageNames.of(candidateCode);
+                    if (displayName && displayName.toLowerCase() !== candidateCode.toLowerCase()) {
+                        return displayName;
+                    }
+                } catch {
+                    // Fall back to langs English name / languages.label below.
+                }
+            }
+        }
+        if (found.name) {
+            return found.name;
+        }
+    } else if (englishLanguageNames && trimmed.toLowerCase() !== 'und' && BCP47_LIKE_RE.test(trimmed)) {
+        try {
+            const displayName = englishLanguageNames.of(trimmed);
+            if (displayName && displayName.toLowerCase() !== trimmed.toLowerCase() && displayName !== 'root') {
+                return displayName;
+            }
+        } catch {
+            // Fall back to languages.label below.
+        }
+    }
+
+    return languages.label(lang);
+};
+
 const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedAudioTrackId, audioTracks, onAudioTrackSelected }: Props, ref) => {
     const { t } = useTranslation();
 
@@ -43,7 +87,7 @@ const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedA
                             >
                                 <div className={styles['info']}>
                                     <div className={styles['lang']}>
-                                        {languages.label(lang)}
+                                        {formatAudioLanguage(lang)}
                                     </div>
                                     <div className={styles['label']}>
                                         {label}

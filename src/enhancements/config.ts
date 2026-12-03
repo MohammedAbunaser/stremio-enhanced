@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: NuvioSettings = {
     allowedSubtitleLanguages: ['eng', 'en', 'ara', 'ar'],
     preferOriginalAudio: true,
     autoSyncSubtitles: true,
-    autoSyncHelperUrl: 'http://127.0.0.1:11479',
+    autoSyncHelperUrl: 'http://127.0.0.1:11471',
     suppressSubtitlesLoadedToast: true,
     skipSegments: {
         enabled: true,

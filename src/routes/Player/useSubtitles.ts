@@ -232,9 +232,23 @@ const useSubtitles = ({
     const applySubtitleStyle = useCallback(() => {
         const currentSettings = settingsRef.current;
         const currentVideo = videoRef.current;
+        const activeEmbedded = findTrackById(
+            currentVideo.state.subtitlesTracks,
+            currentVideo.state.selectedSubtitlesTrackId
+        );
+        const activeExtra = findTrackById(
+            currentVideo.state.extraSubtitlesTracks,
+            currentVideo.state.selectedExtraSubtitlesTrackId
+        );
+        const assActive = Boolean(
+            currentVideo.state.assSubtitlesStylingActive ||
+            (currentSettings.assSubtitlesStyling && (activeEmbedded?.ass || activeExtra?.ass))
+        );
 
-        currentVideo.setSubtitlesSize(currentSettings.subtitlesSize);
-        currentVideo.setSubtitlesOffset(currentSettings.subtitlesOffset);
+        if (!assActive) {
+            currentVideo.setSubtitlesSize(currentSettings.subtitlesSize);
+            currentVideo.setSubtitlesOffset(currentSettings.subtitlesOffset);
+        }
         currentVideo.setSubtitlesTextColor(currentSettings.subtitlesTextColor);
         currentVideo.setSubtitlesBackgroundColor(currentSettings.subtitlesBackgroundColor);
         currentVideo.setSubtitlesOutlineColor(currentSettings.subtitlesOutlineColor);
@@ -348,18 +362,43 @@ const useSubtitles = ({
         streamStateChanged({ subtitleDelay: delay });
     }, [streamStateChanged, setSubtitlesDelay]);
 
+    const selectedEmbeddedTrack = useMemo(() => {
+        return findTrackById(video.state.subtitlesTracks, video.state.selectedSubtitlesTrackId) ?? null;
+    }, [video.state.subtitlesTracks, video.state.selectedSubtitlesTrackId]);
+
     const selectedExtraTrack = useMemo(() => {
         return findTrackById(video.state.extraSubtitlesTracks, video.state.selectedExtraSubtitlesTrackId) ?? null;
     }, [video.state.extraSubtitlesTracks, video.state.selectedExtraSubtitlesTrackId]);
 
     const streamUrl = useMemo(() => {
+        const isHttpUrl = (value: unknown): value is string => (
+            typeof value === 'string' && /^https?:\/\//i.test(value)
+        );
+        const selectedStream = player.selected?.stream as {
+            url?: unknown,
+            behaviorHints?: { proxyHeaders?: unknown },
+            deepLinks?: { externalPlayer?: { streaming?: unknown } },
+        } | undefined;
+        const streamingDeepLink = selectedStream?.deepLinks?.externalPlayer?.streaming;
+        if (selectedStream?.behaviorHints?.proxyHeaders && isHttpUrl(streamingDeepLink)) {
+            return streamingDeepLink;
+        }
         const videoStream = video.state.stream as { url?: unknown } | null;
-        if (typeof videoStream?.url === 'string') {
+        if (isHttpUrl(videoStream?.url)) {
             return videoStream.url;
         }
-        const selectedStream = player.selected?.stream as { url?: unknown } | undefined;
-        return typeof selectedStream?.url === 'string' ? selectedStream.url : null;
-    }, [player.selected, video.state.stream]);
+        if (isHttpUrl(selectedStream?.url)) {
+            return selectedStream.url;
+        }
+        const loadedStream = player.stream?.type === 'Ready' ?
+            (player.stream.content as { url?: unknown } | undefined)
+            :
+            undefined;
+        if (isHttpUrl(loadedStream?.url)) {
+            return loadedStream.url;
+        }
+        return isHttpUrl(streamingDeepLink) ? streamingDeepLink : null;
+    }, [player.selected, player.stream, video.state.stream]);
 
     const referenceTrackUrl = useMemo(() => {
         const candidate = streamSubtitles.find((track) => Boolean(track.url) && track.id !== selectedExtraTrack?.id);
@@ -585,16 +624,32 @@ const useSubtitles = ({
             setSubtitlesDelay(delay);
         }
 
-        const size = player.streamState?.subtitleSize;
-        if (typeof size === 'number') {
-            setSubtitlesSize(size);
-        }
+        const assActive = Boolean(
+            video.state.assSubtitlesStylingActive ||
+            (settings.assSubtitlesStyling && (selectedEmbeddedTrack?.ass || selectedExtraTrack?.ass))
+        );
+        if (!assActive) {
+            const size = player.streamState?.subtitleSize;
+            if (typeof size === 'number') {
+                setSubtitlesSize(size);
+            }
 
-        const offset = player.streamState?.subtitleOffset;
-        if (typeof offset === 'number') {
-            setSubtitlesOffset(offset);
+            const offset = player.streamState?.subtitleOffset;
+            if (typeof offset === 'number') {
+                setSubtitlesOffset(offset);
+            }
         }
-    }, [player.streamState, video.state.stream, setSubtitlesDelay, setSubtitlesSize, setSubtitlesOffset]);
+    }, [
+        player.streamState,
+        selectedEmbeddedTrack?.ass,
+        selectedExtraTrack?.ass,
+        settings.assSubtitlesStyling,
+        video.state.assSubtitlesStylingActive,
+        video.state.stream,
+        setSubtitlesDelay,
+        setSubtitlesSize,
+        setSubtitlesOffset,
+    ]);
 
     useEffect(() => {
         if (!hasTracks) {

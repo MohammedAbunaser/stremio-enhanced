@@ -237,5 +237,34 @@ describe('enhancements/subtitleStyle', () => {
         assert.equal(videoSetterCalled, false);
         assert.equal(setProperties['--nuvio-sub-font'], DEFAULT_SETTINGS.subtitleStyle.fontFamily);
         assert.equal(setProperties['--nuvio-sub-bg'], '#00000000');
+
+        // Explicit default style copy or legacy rgba(0, 0, 0, 0) also does not clobber Stremio setters.
+        applyCustomSubtitleStyle(mockVideo, { ...DEFAULT_SETTINGS.subtitleStyle });
+        applyCustomSubtitleStyle(mockVideo, {
+            ...DEFAULT_SETTINGS.subtitleStyle,
+            backgroundColor: 'rgba(0, 0, 0, 0)',
+        });
+        assert.equal(videoSetterCalled, false);
+    });
+
+    it('applyCustomSubtitleStyle preserves ASS size and offset when assSubtitlesStylingActive is true', () => {
+        const calls: string[] = [];
+        const mockAssVideo = {
+            state: { assSubtitlesStylingActive: true },
+            setSubtitlesSize: () => calls.push('size'),
+            setSubtitlesOffset: () => calls.push('offset'),
+            setSubtitlesTextColor: () => calls.push('textColor'),
+            setSubtitlesBackgroundColor: () => calls.push('backgroundColor'),
+            setSubtitlesOutlineColor: () => calls.push('outlineColor'),
+        };
+
+        applyCustomSubtitleStyle(mockAssVideo, {
+            ...DEFAULT_SETTINGS.subtitleStyle,
+            fontSize: 135,
+            bottomOffset: 12,
+            textColor: '#FFFF00',
+        });
+
+        assert.deepEqual(calls, ['textColor']);
     });
 });

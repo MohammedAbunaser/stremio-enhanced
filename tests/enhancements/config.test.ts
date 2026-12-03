@@ -58,7 +58,7 @@ describe('enhancements/config', () => {
         const settings = getSettings();
         assert.deepEqual(settings, DEFAULT_SETTINGS);
         assert.equal(getSetting('preferOriginalAudio'), true);
-        assert.equal(getSetting('autoSyncHelperUrl'), 'http://127.0.0.1:11479');
+        assert.equal(getSetting('autoSyncHelperUrl'), 'http://127.0.0.1:11471');
         assert.deepEqual(getSetting('allowedSubtitleLanguages'), ['eng', 'en', 'ara', 'ar']);
     });
 

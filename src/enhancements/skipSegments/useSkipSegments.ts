@@ -39,6 +39,7 @@ export type UseSkipSegmentsArgs = {
 
 export type UseSkipSegmentsResult = {
     activeAction: SkipAction | null;
+    outroStartMs: number | null;
     dismissCurrent: () => void;
     skipCurrent: () => void;
 };
@@ -254,8 +255,14 @@ export const useSkipSegments = ({
         }
     }, [activeAction, activeSegmentKey, onSeekMs]);
 
+    const outroStartMs = useMemo(() => {
+        const outroSeg = fetchedSegments.find((seg) => seg.type === 'outro');
+        return outroSeg ? Math.round(outroSeg.start * 1000) : null;
+    }, [fetchedSegments]);
+
     return {
         activeAction,
+        outroStartMs,
         dismissCurrent,
         skipCurrent,
     };

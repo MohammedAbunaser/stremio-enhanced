@@ -7,6 +7,10 @@ const SHADOW_OUTLINE_COLOR = '#000000CC';
 const TRANSPARENT_OUTLINE_COLOR = '#00000000';
 
 export type SubtitleVideoTargets = {
+    assSubtitlesStylingActive?: boolean;
+    state?: {
+        assSubtitlesStylingActive?: boolean;
+    } | null;
     setSubtitlesSize?: (size: number) => void;
     setSubtitlesOffset?: (offset: number) => void;
     setSubtitlesTextColor?: (color: string) => void;
@@ -14,17 +18,25 @@ export type SubtitleVideoTargets = {
     setSubtitlesOutlineColor?: (color: string) => void;
 } | null | undefined;
 
+const normalizeColor = (color: string): string => {
+    const normalized = color.trim().toLowerCase().replace(/\s+/g, '');
+    if (normalized === 'transparent' || normalized === 'rgba(0,0,0,0)') {
+        return '#00000000';
+    }
+    return normalized;
+};
+
 const isDefaultSubtitleStyle = (style: SubtitleStyleSettings): boolean => {
     const def = DEFAULT_SETTINGS.subtitleStyle;
     return (
         style.fontFamily === def.fontFamily &&
         style.fontSize === def.fontSize &&
-        style.textColor === def.textColor &&
+        normalizeColor(style.textColor) === normalizeColor(def.textColor) &&
         style.shadowEnabled === def.shadowEnabled &&
         style.outlineEnabled === def.outlineEnabled &&
         style.outlineWidth === def.outlineWidth &&
-        style.outlineColor === def.outlineColor &&
-        style.backgroundColor === def.backgroundColor &&
+        normalizeColor(style.outlineColor) === normalizeColor(def.outlineColor) &&
+        normalizeColor(style.backgroundColor) === normalizeColor(def.backgroundColor) &&
         style.bottomOffset === def.bottomOffset
     );
 };
@@ -50,24 +62,31 @@ export const applyCustomSubtitleStyle = (
         }
     }
 
-    const isCustomized = style !== undefined || !isDefaultSubtitleStyle(resolvedStyle);
+    const def = DEFAULT_SETTINGS.subtitleStyle;
+    const isCustomized = !isDefaultSubtitleStyle(resolvedStyle);
     if (!video || !isCustomized) {
         return;
     }
 
-    if (typeof video.setSubtitlesSize === 'function') {
+    const assActive = Boolean(video.assSubtitlesStylingActive || video.state?.assSubtitlesStylingActive);
+
+    if (!assActive && resolvedStyle.fontSize !== def.fontSize && typeof video.setSubtitlesSize === 'function') {
         video.setSubtitlesSize(resolvedStyle.fontSize);
     }
-    if (typeof video.setSubtitlesOffset === 'function') {
+    if (!assActive && resolvedStyle.bottomOffset !== def.bottomOffset && typeof video.setSubtitlesOffset === 'function') {
         video.setSubtitlesOffset(resolvedStyle.bottomOffset);
     }
-    if (typeof video.setSubtitlesTextColor === 'function') {
+    if (normalizeColor(resolvedStyle.textColor) !== normalizeColor(def.textColor) && typeof video.setSubtitlesTextColor === 'function') {
         video.setSubtitlesTextColor(resolvedStyle.textColor);
     }
-    if (typeof video.setSubtitlesBackgroundColor === 'function') {
+    if (normalizeColor(resolvedStyle.backgroundColor) !== normalizeColor(def.backgroundColor) && typeof video.setSubtitlesBackgroundColor === 'function') {
         video.setSubtitlesBackgroundColor(resolvedStyle.backgroundColor);
     }
-    if (typeof video.setSubtitlesOutlineColor === 'function') {
+    const outlineCustomized =
+        resolvedStyle.outlineEnabled !== def.outlineEnabled ||
+        resolvedStyle.shadowEnabled !== def.shadowEnabled ||
+        normalizeColor(resolvedStyle.outlineColor) !== normalizeColor(def.outlineColor);
+    if (outlineCustomized && typeof video.setSubtitlesOutlineColor === 'function') {
         const outlineColor = resolvedStyle.outlineEnabled
             ? resolvedStyle.outlineColor
             : resolvedStyle.shadowEnabled

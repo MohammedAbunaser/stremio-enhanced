@@ -1,13 +1,39 @@
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SkipSegmentsSettings } from '../../src/enhancements/config.ts';
 import type { Cue } from '../../src/enhancements/subtitleSync/cueAlign.ts';
 import {
+    MAL_CACHE_STORAGE_KEY,
     fetchEpisodeSkipSegments,
     getActiveSkipAction,
     mergeSkipSegments,
+    resolveMalId,
     type SkipSegment,
 } from '../../src/enhancements/skipSegments/segmentMatcher.ts';
+
+function createMemoryStorage() {
+    const store = new Map<string, string>();
+    return {
+        get length() {
+            return store.size;
+        },
+        clear() {
+            store.clear();
+        },
+        getItem(key: string) {
+            return store.has(key) ? store.get(key)! : null;
+        },
+        key(index: number) {
+            return Array.from(store.keys())[index] ?? null;
+        },
+        removeItem(key: string) {
+            store.delete(key);
+        },
+        setItem(key: string, value: string) {
+            store.set(key, String(value));
+        },
+    };
+}
 
 const ALL_ENABLED: SkipSegmentsSettings = {
     enabled: true,
@@ -18,6 +44,28 @@ const ALL_ENABLED: SkipSegmentsSettings = {
 };
 
 describe('enhancements/skipSegments/segmentMatcher', () => {
+    const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const originalFetch = globalThis.fetch;
+    let memoryStorage: ReturnType<typeof createMemoryStorage>;
+
+    beforeEach(() => {
+        memoryStorage = createMemoryStorage();
+        Object.defineProperty(globalThis, 'localStorage', {
+            configurable: true,
+            writable: true,
+            value: memoryStorage,
+        });
+    });
+
+    afterEach(() => {
+        globalThis.fetch = originalFetch;
+        if (originalLocalStorage) {
+            Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+        } else {
+            delete (globalThis as { localStorage?: unknown }).localStorage;
+        }
+    });
+
     it('returns recap and intro actions with exact targetSec inside their windows', () => {
         const segments: SkipSegment[] = [
             { type: 'recap', start: 5, end: 42 },
@@ -196,5 +244,123 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
             { type: 'intro', start: 80, end: 170 },
             { type: 'outro', start: 1320, end: 1460 },
         ]);
+    });
+
+    it('resolveMalId resolves IMDb multi-season arrays and Kitsu IDs and caches in localStorage with 30-day TTL', async () => {
+        const requestedUrls: string[] = [];
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = String(input);
+            requestedUrls.push(url);
+            if (url === 'https://arm.haglund.dev/api/v2/imdb?id=tt2560140') {
+                return new Response(
+                    JSON.stringify([
+                        { myanimelist: 16498 },
+                        { myanimelist: 25777 },
+                        { myanimelist: 35760 },
+                    ]),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            if (url === 'https://arm.haglund.dev/api/v2/kitsu?id=7442') {
+                return new Response(
+                    JSON.stringify({ myanimelist: 16498 }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            return new Response('Not found', { status: 404 });
+        }) as typeof fetch;
+
+        const season2MalId = await resolveMalId('tt2560140', 2);
+        assert.equal(season2MalId, 25777);
+        assert.equal(requestedUrls.length, 1);
+
+        // Cached hit does not invoke fetch again.
+        const season2Cached = await resolveMalId('tt2560140', 2);
+        assert.equal(season2Cached, 25777);
+        assert.equal(requestedUrls.length, 1);
+
+        // Season past array length falls back to entries[0].
+        const season99MalId = await resolveMalId('tt2560140', 99);
+        assert.equal(season99MalId, 16498);
+
+        // Kitsu prefix strips "kitsu:" and resolves single object payload.
+        const kitsuMalId = await resolveMalId('kitsu:7442');
+        assert.equal(kitsuMalId, 16498);
+        assert.equal(requestedUrls[2], 'https://arm.haglund.dev/api/v2/kitsu?id=7442');
+
+        // Expired entry (> 30 days) triggers a fresh lookup.
+        const cache = JSON.parse(memoryStorage.getItem(MAL_CACHE_STORAGE_KEY) ?? '{}');
+        cache['kitsu:7442|'].timestamp = Date.now() - (31 * 24 * 60 * 60 * 1000);
+        memoryStorage.setItem(MAL_CACHE_STORAGE_KEY, JSON.stringify(cache));
+
+        const refreshedKitsu = await resolveMalId('kitsu:7442');
+        assert.equal(refreshedKitsu, 16498);
+        assert.equal(requestedUrls.length, 4);
+    });
+
+    it('fetchEpisodeSkipSegments resolves IMDb and Kitsu IDs via arm.haglund.dev and queries AniSkip', async () => {
+        const requestedUrls: string[] = [];
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = String(input);
+            requestedUrls.push(url);
+            if (url.startsWith('https://api.theintrodb.dev/')) {
+                return new Response('Not found', { status: 404 });
+            }
+            if (url === 'https://arm.haglund.dev/api/v2/imdb?id=tt0409591') {
+                return new Response(
+                    JSON.stringify([{ myanimelist: 20 }]),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            if (url === 'https://arm.haglund.dev/api/v2/kitsu?id=7442') {
+                return new Response(
+                    JSON.stringify({ myanimelist: 16498 }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            if (url === 'https://api.aniskip.com/v2/skip-times/20/5?types=op&types=ed&types=recap&episodeLength=0') {
+                return new Response(
+                    JSON.stringify({
+                        found: true,
+                        results: [
+                            { skipType: 'recap', interval: { startTime: 0, endTime: 45 } },
+                            { skipType: 'op', interval: { startTime: 90, endTime: 180 } },
+                            { skipType: 'ed', interval: { startTime: 1290, endTime: 1380 } },
+                        ],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            if (url === 'https://api.aniskip.com/v2/skip-times/16498/1?types=op&types=ed&types=recap&episodeLength=0') {
+                return new Response(
+                    JSON.stringify({
+                        found: true,
+                        results: [
+                            { skipType: 'op', interval: { startTime: 85, endTime: 175 } },
+                            { skipType: 'ed', interval: { startTime: 1310, endTime: 1400 } },
+                        ],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            return new Response('Not found', { status: 404 });
+        }) as typeof fetch;
+
+        const imdbSegments = await fetchEpisodeSkipSegments('tt0409591', 1, 5);
+        assert.deepEqual(imdbSegments, [
+            { type: 'recap', start: 0, end: 45 },
+            { type: 'intro', start: 90, end: 180 },
+            { type: 'outro', start: 1290, end: 1380 },
+        ]);
+        assert.ok(requestedUrls.includes('https://arm.haglund.dev/api/v2/imdb?id=tt0409591'));
+        assert.ok(requestedUrls.includes('https://api.aniskip.com/v2/skip-times/20/5?types=op&types=ed&types=recap&episodeLength=0'));
+
+        const kitsuSegments = await fetchEpisodeSkipSegments('kitsu:7442', 1, 1);
+        assert.deepEqual(kitsuSegments, [
+            { type: 'intro', start: 85, end: 175 },
+            { type: 'outro', start: 1310, end: 1400 },
+        ]);
+        assert.ok(requestedUrls.includes('https://arm.haglund.dev/api/v2/kitsu?id=7442'));
+        assert.ok(requestedUrls.includes('https://api.aniskip.com/v2/skip-times/16498/1?types=op&types=ed&types=recap&episodeLength=0'));
     });
 });
