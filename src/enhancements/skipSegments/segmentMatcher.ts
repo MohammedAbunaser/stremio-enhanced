@@ -405,9 +405,27 @@ export const mergeSkipSegments = (
 ): SkipSegment[] => {
     const merged: SkipSegment[] = [];
     const seen = new Set<string>();
+    let hasPrimaryOutro = false;
 
-    for (const seg of [...primary, ...secondary]) {
+    for (const seg of primary) {
         if (!isValidSegment(seg)) {
+            continue;
+        }
+        if (seg.type === 'outro') {
+            hasPrimaryOutro = true;
+        }
+        const key = `${seg.type}:${Math.round(seg.start)}:${Math.round(seg.end)}`;
+        if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(seg);
+        }
+    }
+
+    for (const seg of secondary) {
+        if (!isValidSegment(seg)) {
+            continue;
+        }
+        if (seg.type === 'outro' && hasPrimaryOutro) {
             continue;
         }
         const key = `${seg.type}:${Math.round(seg.start)}:${Math.round(seg.end)}`;

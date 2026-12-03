@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CONSTANTS, getKeyboardShortcutKeys, languages, useFileDropListener, useInterval, useShortcut, useTimeout, useToast } from 'stremio/common';
-import { getSetting, subscribeSettings, type SubtitleStyleSettings } from 'stremio/enhancements/config';
+import { DEFAULT_SETTINGS, getSetting, subscribeSettings, type SubtitleStyleSettings } from 'stremio/enhancements/config';
 import { filterSubtitles } from 'stremio/enhancements/subtitleFilter/filterSubtitles';
 import { applyCustomSubtitleStyle } from 'stremio/enhancements/subtitleStyle/applyCustomSubtitleStyle';
 import { useAutoSync } from 'stremio/enhancements/subtitleSync/useAutoSync';
@@ -229,8 +229,22 @@ const useSubtitles = ({
     const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
     const [loadedExtraTrackId, setLoadedExtraTrackId] = useState<string | null>(null);
 
+    const applySubtitleStyle = useCallback(() => {
+        const currentSettings = settingsRef.current;
+        const currentVideo = videoRef.current;
+
+        currentVideo.setSubtitlesSize(currentSettings.subtitlesSize);
+        currentVideo.setSubtitlesOffset(currentSettings.subtitlesOffset);
+        currentVideo.setSubtitlesTextColor(currentSettings.subtitlesTextColor);
+        currentVideo.setSubtitlesBackgroundColor(currentSettings.subtitlesBackgroundColor);
+        currentVideo.setSubtitlesOutlineColor(currentSettings.subtitlesOutlineColor);
+        currentVideo.setSubtitlesBold(currentSettings.subtitlesBold);
+        applyCustomSubtitleStyle(currentVideo);
+    }, []);
+
     useEffect(() => {
         prevSubtitleStyleRef.current = getSetting('subtitleStyle');
+        applyCustomSubtitleStyle(videoRef.current);
         return subscribeSettings((nextSettings) => {
             setAllowedSubtitleLanguages((prev) => {
                 if (
@@ -247,10 +261,14 @@ const useSubtitles = ({
             const prevStyle = prevSubtitleStyleRef.current;
             if (!prevStyle || !areSubtitleStylesEqual(prevStyle, nextSettings.subtitleStyle)) {
                 prevSubtitleStyleRef.current = nextSettings.subtitleStyle;
-                applyCustomSubtitleStyle(videoRef.current, nextSettings.subtitleStyle);
+                if (areSubtitleStylesEqual(nextSettings.subtitleStyle, DEFAULT_SETTINGS.subtitleStyle)) {
+                    applySubtitleStyle();
+                } else {
+                    applyCustomSubtitleStyle(videoRef.current, nextSettings.subtitleStyle);
+                }
             }
         });
-    }, []);
+    }, [applySubtitleStyle]);
 
     const filteredSubtitlesTracks = useMemo(() => {
         return filterSubtitles(video.state.subtitlesTracks, allowedSubtitleLanguages);
@@ -265,18 +283,6 @@ const useSubtitles = ({
     }, [filteredSubtitlesTracks, filteredExtraSubtitlesTracks]);
 
     const hasTracks = allTracks.length > 0;
-    const applySubtitleStyle = useCallback(() => {
-        const currentSettings = settingsRef.current;
-        const currentVideo = videoRef.current;
-
-        currentVideo.setSubtitlesSize(currentSettings.subtitlesSize);
-        currentVideo.setSubtitlesOffset(currentSettings.subtitlesOffset);
-        currentVideo.setSubtitlesTextColor(currentSettings.subtitlesTextColor);
-        currentVideo.setSubtitlesBackgroundColor(currentSettings.subtitlesBackgroundColor);
-        currentVideo.setSubtitlesOutlineColor(currentSettings.subtitlesOutlineColor);
-        currentVideo.setSubtitlesBold(currentSettings.subtitlesBold);
-        applyCustomSubtitleStyle(currentVideo);
-    }, []);
 
     const rememberTrack = useCallback((track: SubtitleTrack, embedded: boolean) => {
         streamStateChanged({
@@ -305,6 +311,11 @@ const useSubtitles = ({
             return;
         }
 
+        if (videoRef.current.state.selectedSubtitlesTrackId === track.id) {
+            trackSelectionLocked.current = true;
+            return;
+        }
+
         trackSelectionLocked.current = true;
         appliedTrack.current = { id: track.id, source: 'embedded' };
         setLoadingTrackId(track.id);
@@ -316,6 +327,11 @@ const useSubtitles = ({
     const selectExtraTrack = useCallback((track: SubtitleTrack | null) => {
         if (!track) {
             disableSubtitles();
+            return;
+        }
+
+        if (videoRef.current.state.selectedExtraSubtitlesTrackId === track.id) {
+            trackSelectionLocked.current = true;
             return;
         }
 
@@ -355,6 +371,7 @@ const useSubtitles = ({
         streamUrl,
         selectedExtraTrack,
         loadedExtraTrackId,
+        currentTimeMs: video.state.time,
         extraSubtitlesPreview: video.state.extraSubtitlesPreview,
         referenceTrackUrl,
         onDelayChanged: changeDelay,
@@ -586,6 +603,20 @@ const useSubtitles = ({
     }, [closeSubtitlesMenu, hasTracks]);
 
     useEffect(() => {
+        if (!loadingTrackId) {
+            return;
+        }
+
+        const timeoutId = globalThis.setTimeout(() => {
+            setLoadingTrackId(null);
+        }, 10000);
+
+        return () => {
+            globalThis.clearTimeout(timeoutId);
+        };
+    }, [loadingTrackId]);
+
+    useEffect(() => {
         const onSubtitlesTrackLoaded = () => {
             setLoadingTrackId(null);
             if (suppressSubtitlesLoadedToast) {
@@ -629,15 +660,21 @@ const useSubtitles = ({
             }
         };
 
+        const onVideoError = () => {
+            setLoadingTrackId(null);
+        };
+
         video.events.on('subtitlesTrackLoaded', onSubtitlesTrackLoaded);
         video.events.on('extraSubtitlesTrackLoaded', onExtraSubtitlesTrackLoaded);
         video.events.on('extraSubtitlesTrackAdded', onExtraSubtitlesTrackAdded);
+        video.events.on('error', onVideoError);
         video.events.on('implementationChanged', applySubtitleStyle);
 
         return () => {
             video.events.off('subtitlesTrackLoaded', onSubtitlesTrackLoaded);
             video.events.off('extraSubtitlesTrackLoaded', onExtraSubtitlesTrackLoaded);
             video.events.off('extraSubtitlesTrackAdded', onExtraSubtitlesTrackAdded);
+            video.events.off('error', onVideoError);
             video.events.off('implementationChanged', applySubtitleStyle);
         };
     }, [applySubtitleStyle, suppressSubtitlesLoadedToast, t, toast, video.events]);

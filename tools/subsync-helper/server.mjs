@@ -13,10 +13,36 @@ const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
 const SUBTITLE_FETCH_TIMEOUT_MS = 5_000;
 const CLI_TIMEOUT_MS = 30_000;
 
-const CORS_HEADERS = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+const ALLOWED_STATIC_ORIGINS = new Set(['https://web.stremio.com']);
+
+const isAllowedOrigin = (origin) => {
+    if (typeof origin !== 'string' || origin.length === 0) {
+        return false;
+    }
+    if (ALLOWED_STATIC_ORIGINS.has(origin)) {
+        return true;
+    }
+    try {
+        const parsed = new URL(origin);
+        const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+        const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        return isLocalHost && isHttp && parsed.origin === origin;
+    } catch {
+        return false;
+    }
+};
+
+const getCorsHeaders = (req) => {
+    const headers = {
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Vary': 'Origin',
+    };
+    const origin = req?.headers?.origin;
+    if (isAllowedOrigin(origin)) {
+        headers['Access-Control-Allow-Origin'] = origin;
+    }
+    return headers;
 };
 
 const isCommandAvailable = (cmd) => {
@@ -39,10 +65,10 @@ const detectEngine = () => {
     return 'none';
 };
 
-const sendJson = (res, statusCode, payload) => {
+const sendJson = (req, res, statusCode, payload) => {
     const body = JSON.stringify(payload);
     res.writeHead(statusCode, {
-        ...CORS_HEADERS,
+        ...getCorsHeaders(req),
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
     });
@@ -210,24 +236,30 @@ const server = http.createServer(async (req, res) => {
     try {
         url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
     } catch {
-        sendJson(res, 400, { ok: false, error: 'Malformed request URL' });
+        sendJson(req, res, 400, { ok: false, error: 'Malformed request URL' });
         return;
     }
 
     if (req.method === 'OPTIONS') {
-        res.writeHead(204, CORS_HEADERS);
+        const origin = req.headers.origin;
+        if (origin && !isAllowedOrigin(origin)) {
+            res.writeHead(403, getCorsHeaders(req));
+            res.end();
+            return;
+        }
+        res.writeHead(204, getCorsHeaders(req));
         res.end();
         return;
     }
 
     if (req.method === 'GET' && url.pathname === '/health') {
-        sendJson(res, 200, { ok: true, engine });
+        sendJson(req, res, 200, { ok: true, engine });
         return;
     }
 
     if (req.method === 'POST' && url.pathname === '/sync') {
         if (engine === 'none') {
-            sendJson(res, 503, { ok: false, error: 'No subtitle sync CLI (alass-cli or ffsubsync) found on PATH' });
+            sendJson(req, res, 503, { ok: false, error: 'No subtitle sync CLI (alass-cli or ffsubsync) found on PATH' });
             return;
         }
 
@@ -236,14 +268,14 @@ const server = http.createServer(async (req, res) => {
             const { streamUrl, subtitleUrl } = body;
 
             if (!isValidHttpUrl(streamUrl) || !isValidHttpUrl(subtitleUrl)) {
-                sendJson(res, 400, { ok: false, error: 'Valid http(s) streamUrl and subtitleUrl are required' });
+                sendJson(req, res, 400, { ok: false, error: 'Valid http(s) streamUrl and subtitleUrl are required' });
                 return;
             }
 
             const result = await runSync(engine, streamUrl, subtitleUrl);
-            sendJson(res, 200, { ok: true, ...result });
+            sendJson(req, res, 200, { ok: true, ...result });
         } catch (error) {
-            sendJson(res, 500, {
+            sendJson(req, res, 500, {
                 ok: false,
                 error: error instanceof Error ? error.message : 'Sync failed',
             });
@@ -251,7 +283,7 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    sendJson(res, 404, { ok: false, error: 'Not found' });
+    sendJson(req, res, 404, { ok: false, error: 'Not found' });
 });
 
 server.listen(PORT, HOST, () => {

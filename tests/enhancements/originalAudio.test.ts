@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    fetchOriginalLanguageFromCinemeta,
     getSeriesAudioOverride,
+    ORIG_LANG_CACHE_KEY,
     resolveOriginalLanguage,
     setSeriesAudioOverride,
 } from '../../src/enhancements/originalAudio/resolveOriginalLanguage.ts';
@@ -133,5 +135,51 @@ describe('enhancements/originalAudio', () => {
         memoryStorage.setItem('stremio_nuvio_series_audio_v1', '{broken-json');
         assert.equal(getSeriesAudioOverride('tt1234567'), null);
         assert.equal(resolveOriginalLanguage({ id: 'tt999', country: 'France' }), 'fre');
+    });
+
+    it('fetchOriginalLanguageFromCinemeta resolves, caches, and fails silently on errors', async () => {
+        const originalFetch = globalThis.fetch;
+        const requestedUrls: string[] = [];
+
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            requestedUrls.push(String(input));
+            return new Response(
+                JSON.stringify({
+                    meta: {
+                        id: 'tt0944947',
+                        language: 'Japanese, English',
+                        country: 'Japan',
+                    },
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+        }) as typeof fetch;
+
+        try {
+            const first = await fetchOriginalLanguageFromCinemeta('series', 'tt0944947');
+            assert.equal(first, 'jpn');
+            assert.deepEqual(requestedUrls, [
+                'https://v3-cinemeta.strem.io/meta/series/tt0944947.json',
+            ]);
+            const cachedMap = JSON.parse(memoryStorage.getItem(ORIG_LANG_CACHE_KEY) ?? '{}');
+            assert.equal(cachedMap.tt0944947, 'jpn');
+
+            // Second lookup hits localStorage cache without triggering another network call.
+            const second = await fetchOriginalLanguageFromCinemeta('series', 'tt0944947');
+            assert.equal(second, 'jpn');
+            assert.equal(requestedUrls.length, 1);
+
+            // HTTP errors fail silently with null.
+            globalThis.fetch = (async () => new Response('Not found', { status: 404 })) as typeof fetch;
+            assert.equal(await fetchOriginalLanguageFromCinemeta('movie', 'tt0000001'), null);
+
+            // Network exceptions fail silently with null.
+            globalThis.fetch = (async () => {
+                throw new Error('Network failure');
+            }) as typeof fetch;
+            assert.equal(await fetchOriginalLanguageFromCinemeta('movie', 'tt0000002'), null);
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
     });
 });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { languages } from 'stremio/common';
 import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
 import {
+    fetchOriginalLanguageFromCinemeta,
     getSeriesAudioOverride,
     type MetaLanguageInput,
     resolveOriginalLanguage,
@@ -92,8 +93,16 @@ const useAudio = ({ player, video, settings, streamStateChanged, metaItem }: Arg
     const [preferOriginalAudio, setPreferOriginalAudio] = useState<boolean>(
         () => getSetting('preferOriginalAudio')
     );
+    const [fetchedOriginalLang, setFetchedOriginalLang] = useState<{ id: string; lang: string } | null>(null);
 
     videoRef.current = video;
+
+    const metaId = typeof metaItem?.id === 'string' ? metaItem.id.trim() : '';
+    const metaType = typeof metaItem?.type === 'string' ? metaItem.type.trim() : '';
+    const syncOriginalLang = preferOriginalAudio ? resolveOriginalLanguage(metaItem ?? null) : null;
+    const originalLang = preferOriginalAudio
+        ? (syncOriginalLang ?? (fetchedOriginalLang?.id === metaId ? fetchedOriginalLang.lang : null))
+        : null;
 
     useEffect(() => {
         return subscribeSettings((nextSettings) => {
@@ -102,6 +111,23 @@ const useAudio = ({ player, video, settings, streamStateChanged, metaItem }: Arg
             );
         });
     }, []);
+
+    useEffect(() => {
+        if (!preferOriginalAudio || syncOriginalLang !== null || !metaId || !metaType) {
+            return;
+        }
+
+        const controller = new AbortController();
+        void fetchOriginalLanguageFromCinemeta(metaType, metaId, controller.signal).then((lang) => {
+            if (!controller.signal.aborted && lang) {
+                setFetchedOriginalLang({ id: metaId, lang });
+            }
+        });
+
+        return () => {
+            controller.abort();
+        };
+    }, [metaId, metaType, preferOriginalAudio, syncOriginalLang]);
 
     const selectTrack = useCallback((id: string) => {
         const currentVideo = videoRef.current;
@@ -131,7 +157,6 @@ const useAudio = ({ player, video, settings, streamStateChanged, metaItem }: Arg
         }
 
         const seriesOverride = preferOriginalAudio ? getSeriesAudioOverride(metaItem?.id) : null;
-        const originalLang = preferOriginalAudio ? resolveOriginalLanguage(metaItem ?? null) : null;
         const track = findPreferredTrack(
             video.state.audioTracks,
             video.state.selectedAudioTrackId,
@@ -152,7 +177,8 @@ const useAudio = ({ player, video, settings, streamStateChanged, metaItem }: Arg
         videoRef.current.setAudioTrack(track.id);
         appliedTrack.current = track.id;
     }, [
-        metaItem,
+        metaItem?.id,
+        originalLang,
         player.streamState,
         preferOriginalAudio,
         settings.audioLanguage,

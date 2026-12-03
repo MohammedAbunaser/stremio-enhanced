@@ -11,8 +11,15 @@
         "start-prod": "webpack serve --mode production",
         "build": "webpack --mode production",
         "test": "jest",
+        "test:enhancements": "node --test tests/enhancements/*.test.ts",
         "lint": "eslint src --max-warnings 333",
         "scan-translations": "pnpx jest ./tests/i18nScan.test.js"
+    },
+    "jest": {
+        "testPathIgnorePatterns": [
+            "/node_modules/",
+            "/tests/enhancements/"
+        ]
     },
     "engines": {
         "node": ">=22",

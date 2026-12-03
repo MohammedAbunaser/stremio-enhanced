@@ -144,12 +144,50 @@ const Player = () => {
         ((outro !== null && video.state.time !== null && video.state.time >= outro) ||
             (nextVideoRemainingTime !== null && nextVideoRemainingTime > 0 &&
                 nextVideoRemainingTime <= settings.nextVideoNotificationDuration));
+    const commitSeek = React.useCallback((time) => {
+        if (!canSeek) {
+            return;
+        }
+        const target = Math.max(seekStart, Math.min(seekEnd, time));
+        video.setTime(target);
+        seek(target, video.state.duration, video.state.manifest?.name);
+    }, [canSeek, seekStart, seekEnd, video.state.duration, video.state.manifest]);
+    const {
+        time: keyboardSeekTime,
+        seekBy: seekByKeyboard,
+        seekTo: onSeekRequested,
+        cancel: cancelKeyboardSeek,
+        flush: flushKeyboardSeek,
+        release: releaseKeyboardSeek,
+    } = useKeyboardSeek({
+        time: video.state.time,
+        duration: seekEnd,
+        minimum: seekStart,
+        onSeek: commitSeek,
+        setSeeking,
+    });
+    const {
+        activeAction: activeSkipAction,
+        dismissCurrent: dismissSkipSegment,
+        skipCurrent: triggerSkipSegment,
+    } = useSkipSegments({
+        imdbId: metaItemContent?.id ?? urlParams.id ?? null,
+        season: player.seriesInfo?.season ?? null,
+        episode: player.seriesInfo?.episode ?? null,
+        currentTimeMs: video.state.time,
+        durationMs: video.state.duration,
+        introOutro: player.introOutro ?? player.introData ?? null,
+        extraSubtitlesPreview: video.state.extraSubtitlesPreview,
+        onSeekMs: onSeekRequested,
+    });
+    const nextVideoPopupVisible = nextVideoPopupOpen && activeSkipAction === null;
     const [sideDrawerOpen, , closeSideDrawer, toggleSideDrawer] = useBinaryState(false);
     const [buttonsMenuOpen, , closeButtonsMenu, toggleButtonsMenu] = useBinaryState(false);
 
     const menusOpen = React.useMemo(() => {
-        return optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen || buttonsMenuOpen || nextVideoPopupOpen;
-    }, [optionsMenuOpen, subtitlesMenuOpen, liveSyncMenuOpen, audioMenuOpen, speedMenuOpen, statisticsMenuOpen, castDevicesMenuOpen, sideDrawerOpen, buttonsMenuOpen, nextVideoPopupOpen]);
+        return optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen || buttonsMenuOpen || nextVideoPopupVisible;
+    }, [optionsMenuOpen, subtitlesMenuOpen, liveSyncMenuOpen, audioMenuOpen, speedMenuOpen, statisticsMenuOpen, castDevicesMenuOpen, sideDrawerOpen, buttonsMenuOpen, nextVideoPopupVisible]);
+    const skipShortcutBlocked = optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen;
 
     const closeMenus = React.useCallback(() => {
         closeOptionsMenu();
@@ -326,42 +364,6 @@ const Player = () => {
         video.setVolume(volume);
     }, []);
 
-    const commitSeek = React.useCallback((time) => {
-        if (!canSeek) {
-            return;
-        }
-        const target = Math.max(seekStart, Math.min(seekEnd, time));
-        video.setTime(target);
-        seek(target, video.state.duration, video.state.manifest?.name);
-    }, [canSeek, seekStart, seekEnd, video.state.duration, video.state.manifest]);
-    const {
-        time: keyboardSeekTime,
-        seekBy: seekByKeyboard,
-        seekTo: onSeekRequested,
-        cancel: cancelKeyboardSeek,
-        flush: flushKeyboardSeek,
-        release: releaseKeyboardSeek,
-    } = useKeyboardSeek({
-        time: video.state.time,
-        duration: seekEnd,
-        minimum: seekStart,
-        onSeek: commitSeek,
-        setSeeking,
-    });
-    const {
-        activeAction: activeSkipAction,
-        dismissCurrent: dismissSkipSegment,
-        skipCurrent: triggerSkipSegment,
-    } = useSkipSegments({
-        imdbId: metaItemContent?.id ?? urlParams.id ?? null,
-        season: player.seriesInfo?.season ?? null,
-        episode: player.seriesInfo?.episode ?? null,
-        currentTimeMs: video.state.time,
-        durationMs: video.state.duration,
-        introOutro: player.introOutro ?? player.introData ?? null,
-        extraSubtitlesPreview: video.state.extraSubtitlesPreview,
-        onSeekMs: onSeekRequested,
-    });
     const onKeyboardSeekRequested = React.useCallback((offset) => {
         if (!canSeek) {
             return;
@@ -441,15 +443,15 @@ const Player = () => {
         remainingSec: !isEpg && nextVideoRemainingTime !== null ? nextVideoRemainingTime / 1000 : null,
         inOutro: !isEpg && (
             (outro !== null && video.state.time !== null && video.state.time >= outro) ||
-            activeSkipAction?.type === 'outro'
+            activeSkipAction?.type === 'outro' ||
+            activeSkipAction?.type === 'postCredits'
         ),
-        nextVideoPopupOpen: !isEpg && nextVideoPopupOpen,
-        paused: video.state.paused === true,
+        nextVideoPopupOpen: !isEpg && nextVideoPopupVisible,
+        paused: video.state.paused === true || activeSkipAction?.type === 'postCredits',
         streamKey: video.state.stream,
         currentStream: player.selected?.stream ?? null,
-        nextStreams: player.nextStreams ?? null,
         nextVideoDeepLinkPlayer: player.nextVideo?.deepLinks?.player ?? null,
-        libraryBingeGroup: player.libraryItem?.state?.bingeGroup ?? null,
+        libraryBingeGroup: player.selected?.stream?.behaviorHints?.bingeGroup ?? null,
         onPlayNext: onNextVideoRequested,
     });
 
@@ -521,7 +523,7 @@ const Player = () => {
     }, []);
 
     const onPlayPause = React.useCallback(() => {
-        if (!menusOpen && !nextVideoPopupOpen && video.state.paused !== null) {
+        if (!menusOpen && !nextVideoPopupVisible && video.state.paused !== null) {
             if (video.state.paused) {
                 onPlayRequested();
                 setSeeking(false);
@@ -529,36 +531,36 @@ const Player = () => {
                 onPauseRequested();
             }
         }
-    }, [menusOpen, nextVideoPopupOpen, video.state.paused]);
+    }, [menusOpen, nextVideoPopupVisible, video.state.paused]);
 
     const onSeekPrev = React.useCallback((event) => {
-        if (canSeek && !menusOpen && !nextVideoPopupOpen && video.state.time !== null) {
+        if (canSeek && !menusOpen && !nextVideoPopupVisible && video.state.time !== null) {
             const seekDuration = event?.shiftKey ? settings.seekShortTimeDuration : settings.seekTimeDuration;
             const seekTime = video.state.time - seekDuration;
             setSeeking(true);
             onSeekRequested(Math.max(seekTime, 0));
         }
-    }, [canSeek, menusOpen, nextVideoPopupOpen, video.state.time]);
+    }, [canSeek, menusOpen, nextVideoPopupVisible, video.state.time]);
 
     const onSeekNext = React.useCallback((event) => {
-        if (canSeek && !menusOpen && !nextVideoPopupOpen && video.state.time !== null) {
+        if (canSeek && !menusOpen && !nextVideoPopupVisible && video.state.time !== null) {
             const seekDuration = event?.shiftKey ? settings.seekShortTimeDuration : settings.seekTimeDuration;
             setSeeking(true);
             onSeekRequested(video.state.time + seekDuration);
         }
-    }, [canSeek, menusOpen, nextVideoPopupOpen, video.state.time]);
+    }, [canSeek, menusOpen, nextVideoPopupVisible, video.state.time]);
 
     const onVolumeUp = React.useCallback(() => {
-        if (!menusOpen && !nextVideoPopupOpen && video.state.volume !== null) {
+        if (!menusOpen && !nextVideoPopupVisible && video.state.volume !== null) {
             onVolumeChangeRequested(Math.min(video.state.volume + 5, 200));
         }
-    }, [menusOpen, nextVideoPopupOpen, video.state.volume]);
+    }, [menusOpen, nextVideoPopupVisible, video.state.volume]);
 
     const onVolumeDown = React.useCallback(() => {
-        if (!menusOpen && !nextVideoPopupOpen && video.state.volume !== null) {
+        if (!menusOpen && !nextVideoPopupVisible && video.state.volume !== null) {
             onVolumeChangeRequested(Math.max(video.state.volume - 5, 0));
         }
-    }, [menusOpen, nextVideoPopupOpen, video.state.volume]);
+    }, [menusOpen, nextVideoPopupVisible, video.state.volume]);
 
     const onGamepadSeekAndVol = React.useCallback((axis) => {
         switch(axis) {
@@ -1016,7 +1018,7 @@ const Player = () => {
     }, [routeFocused, menusOpen, video.state.volume, video.state.paused, finishDetailsHold, releaseDetailsHold, cancelKeyboardSeek, flushKeyboardSeek, releaseKeyboardSeek, startPlaybackSpeedHold, finishPlaybackSpeedHold, cancelPlaybackSpeedHold]);
 
     React.useEffect(() => {
-        if (!routeFocused || menusOpen || !activeSkipAction) {
+        if (!routeFocused || skipShortcutBlocked || !activeSkipAction) {
             return;
         }
         const onSkipKeyDown = (event) => {
@@ -1041,7 +1043,7 @@ const Player = () => {
         };
         window.addEventListener('keydown', onSkipKeyDown, true);
         return () => window.removeEventListener('keydown', onSkipKeyDown, true);
-    }, [routeFocused, menusOpen, activeSkipAction, triggerSkipSegment]);
+    }, [routeFocused, skipShortcutBlocked, activeSkipAction, triggerSkipSegment]);
 
     React.useEffect(() => {
         video.events.on('error', onError);
@@ -1215,12 +1217,13 @@ const Player = () => {
             />
             <SpeedPill speed={playbackSpeedHold.holdingSpeed} />
             {
-                nextVideoPopupOpen ?
+                nextVideoPopupVisible ?
                     <NextVideoPopup
                         className={classnames(styles['layer'], styles['menu-layer'])}
                         metaItem={metaItemContent}
                         nextVideo={upcomingVideo}
                         isEpg={isEpg}
+                        countdownSec={nextEpisodeCountdownSec}
                         onDismiss={onDismissNextVideoPopup}
                         onNextVideoRequested={isEpg ? undefined : onNextVideoRequested}
                     />

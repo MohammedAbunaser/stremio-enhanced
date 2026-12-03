@@ -9,7 +9,7 @@ const { Button, Image } = require('stremio/components');
 const styles = require('./styles');
 const { useTranslation } = require('react-i18next');
 
-const NextVideoPopup = ({ className, metaItem, nextVideo, isEpg, onDismiss, onNextVideoRequested }) => {
+const NextVideoPopup = ({ className, metaItem, nextVideo, isEpg, countdownSec, onDismiss, onNextVideoRequested }) => {
     const { t } = useTranslation();
     const profile = useProfile();
     const blurPosterImage = profile.settings.hideSpoilers && metaItem?.type === 'series' && !nextVideo?.watched;
@@ -113,7 +113,14 @@ const NextVideoPopup = ({ className, metaItem, nextVideo, isEpg, onDismiss, onNe
                         !isEpg ?
                             <Button ref={watchNowButtonRef} className={classnames(styles['button-container'], styles['play-button'])} onClick={onWatchNowButtonClick}>
                                 <Icon className={styles['icon']} name={'play'} />
-                                <div className={styles['label']}>{t('PLAYER_NEXT_VIDEO_BUTTON_WATCH')}</div>
+                                <div className={styles['label']}>
+                                    {
+                                        typeof countdownSec === 'number' && Number.isFinite(countdownSec) ?
+                                            `${t('PLAYER_NEXT_VIDEO_BUTTON_WATCH')} (${countdownSec}s)`
+                                            :
+                                            t('PLAYER_NEXT_VIDEO_BUTTON_WATCH')
+                                    }
+                                </div>
                             </Button>
                             :
                             null
@@ -129,6 +136,7 @@ NextVideoPopup.propTypes = {
     metaItem: PropTypes.object,
     nextVideo: PropTypes.object,
     isEpg: PropTypes.bool,
+    countdownSec: PropTypes.number,
     onDismiss: PropTypes.func,
     onNextVideoRequested: PropTypes.func
 };

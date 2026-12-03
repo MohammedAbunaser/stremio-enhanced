@@ -26,6 +26,7 @@ export type UseAutoSyncArgs = {
     streamUrl?: string | null;
     selectedExtraTrack: AutoSyncTrack | null;
     loadedExtraTrackId?: string | null;
+    currentTimeMs?: number | null;
     extraSubtitlesPreview?: AutoSyncPreviewCue[];
     referenceCues?: Cue[] | null;
     referenceTrackUrl?: string | null;
@@ -116,6 +117,7 @@ export const useAutoSync = ({
     streamUrl = null,
     selectedExtraTrack,
     loadedExtraTrackId,
+    currentTimeMs = null,
     extraSubtitlesPreview,
     referenceCues = null,
     referenceTrackUrl = null,
@@ -131,6 +133,9 @@ export const useAutoSync = ({
 
     const onDelayChangedRef = useRef(onDelayChanged);
     onDelayChangedRef.current = onDelayChanged;
+
+    const currentTimeMsRef = useRef(currentTimeMs);
+    currentTimeMsRef.current = currentTimeMs;
 
     const extraSubtitlesPreviewRef = useRef(extraSubtitlesPreview);
     extraSubtitlesPreviewRef.current = extraSubtitlesPreview;
@@ -209,12 +214,18 @@ export const useAutoSync = ({
                 }
 
                 if (refCues.length >= MIN_CUES) {
-                    let targetCues = previewToCues(extraSubtitlesPreviewRef.current);
-                    if (targetCues.length < MIN_CUES && selectedTrackUrl) {
+                    let targetCues: Cue[] = [];
+                    if (selectedTrackUrl) {
                         try {
                             targetCues = await fetchCuesFromUrl(selectedTrackUrl, controller.signal);
                         } catch {
                             targetCues = [];
+                        }
+                    }
+                    if (targetCues.length < MIN_CUES) {
+                        const previewCues = previewToCues(extraSubtitlesPreviewRef.current);
+                        if (previewCues.length > targetCues.length) {
+                            targetCues = previewCues;
                         }
                     }
 
@@ -224,8 +235,18 @@ export const useAutoSync = ({
 
                     if (targetCues.length >= MIN_CUES) {
                         const result = alignCues(refCues, targetCues);
-                        if (result.confidence >= MIN_CONFIDENCE && Math.abs(result.offsetMs) >= MIN_OFFSET_MS) {
-                            const roundedOffset = Math.round(result.offsetMs);
+                        const activeTimeMs =
+                            typeof currentTimeMsRef.current === 'number' &&
+                            Number.isFinite(currentTimeMsRef.current) &&
+                            currentTimeMsRef.current >= 0
+                                ? currentTimeMsRef.current
+                                : 0;
+                        const effectiveOffsetMs =
+                            result.scale !== 1
+                                ? result.offsetMs + activeTimeMs * (result.scale - 1)
+                                : result.offsetMs;
+                        const roundedOffset = Math.round(effectiveOffsetMs);
+                        if (result.confidence >= MIN_CONFIDENCE && Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
                             onDelayChangedRef.current(roundedOffset);
                             setAutoSyncStatus(formatSyncStatus(roundedOffset));
                             return;

@@ -5,6 +5,7 @@ import type { Cue } from '../../src/enhancements/subtitleSync/cueAlign.ts';
 import {
     fetchEpisodeSkipSegments,
     getActiveSkipAction,
+    mergeSkipSegments,
     type SkipSegment,
 } from '../../src/enhancements/skipSegments/segmentMatcher.ts';
 
@@ -164,5 +165,36 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
         } finally {
             globalThis.fetch = originalFetch;
         }
+    });
+
+    it('mergeSkipSegments avoids adding coarse secondary outro when external outro already exists', () => {
+        const external: SkipSegment[] = [
+            { type: 'intro', start: 80, end: 170 },
+            { type: 'outro', start: 1320, end: 1410 },
+        ];
+        const builtinFallback: SkipSegment[] = [
+            { type: 'intro', start: 80, end: 170 },
+            { type: 'outro', start: 1320, end: 1460 },
+        ];
+
+        const merged = mergeSkipSegments(external, builtinFallback);
+        assert.deepEqual(merged, [
+            { type: 'intro', start: 80, end: 170 },
+            { type: 'outro', start: 1320, end: 1410 },
+        ]);
+
+        // After skipping to post-credits at 1424s, no spurious "Skip Outro" should appear.
+        const postCreditCues: Cue[] = [{ startMs: 1425000, endMs: 1430000 }];
+        assert.equal(getActiveSkipAction(1424, merged, postCreditCues, ALL_ENABLED, 1460), null);
+
+        // When external segments have no outro, secondary outro fallback is still kept.
+        const mergedWithoutExternalOutro = mergeSkipSegments(
+            [{ type: 'intro', start: 80, end: 170 }],
+            builtinFallback
+        );
+        assert.deepEqual(mergedWithoutExternalOutro, [
+            { type: 'intro', start: 80, end: 170 },
+            { type: 'outro', start: 1320, end: 1460 },
+        ]);
     });
 });

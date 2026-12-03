@@ -55,7 +55,7 @@ export const DEFAULT_SETTINGS: NuvioSettings = {
         outlineEnabled: false,
         outlineWidth: 2,
         outlineColor: '#000000',
-        backgroundColor: 'rgba(0, 0, 0, 0)',
+        backgroundColor: '#00000000',
         bottomOffset: 0,
     },
 };

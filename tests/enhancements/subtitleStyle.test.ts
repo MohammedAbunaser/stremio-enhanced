@@ -94,7 +94,7 @@ describe('enhancements/subtitleStyle', () => {
         });
     });
 
-    it('applyCustomSubtitleStyle forwards size/offset/colors to mock video and sets outlineColor to #00000000 when outlineEnabled is false', () => {
+    it('applyCustomSubtitleStyle forwards size/offset/colors when customized and maps shadowEnabled to #000000CC when outlineEnabled is false', () => {
         const calls: Record<string, unknown[]> = {
             size: [],
             offset: [],
@@ -116,7 +116,8 @@ describe('enhancements/subtitleStyle', () => {
             fontSize: 115,
             bottomOffset: 8,
             textColor: '#EEEEEE',
-            backgroundColor: 'rgba(10, 10, 10, 0.4)',
+            backgroundColor: '#0A0A0A66',
+            shadowEnabled: true,
             outlineEnabled: false,
             outlineColor: '#FF0000',
         };
@@ -126,8 +127,14 @@ describe('enhancements/subtitleStyle', () => {
         assert.deepEqual(calls.size, [115]);
         assert.deepEqual(calls.offset, [8]);
         assert.deepEqual(calls.textColor, ['#EEEEEE']);
-        assert.deepEqual(calls.backgroundColor, ['rgba(10, 10, 10, 0.4)']);
-        assert.deepEqual(calls.outlineColor, ['#00000000']);
+        assert.deepEqual(calls.backgroundColor, ['#0A0A0A66']);
+        assert.deepEqual(calls.outlineColor, ['#000000CC']);
+
+        applyCustomSubtitleStyle(mockVideo, {
+            ...outlineDisabledStyle,
+            shadowEnabled: false,
+            outlineEnabled: false,
+        });
 
         applyCustomSubtitleStyle(mockVideo, {
             ...outlineDisabledStyle,
@@ -135,7 +142,7 @@ describe('enhancements/subtitleStyle', () => {
             outlineColor: '#123456',
         });
 
-        assert.deepEqual(calls.outlineColor, ['#00000000', '#123456']);
+        assert.deepEqual(calls.outlineColor, ['#000000CC', '#00000000', '#123456']);
     });
 
     it('applyCustomSubtitleStyle writes CSS custom properties onto document.documentElement.style and reads stored settings when style is omitted', () => {
@@ -188,5 +195,47 @@ describe('enhancements/subtitleStyle', () => {
         assert.doesNotThrow(() => {
             applyCustomSubtitleStyle(null);
         });
+    });
+
+    it('applyCustomSubtitleStyle initializes CSS vars without clobbering video setters when style is default and uncustomized', () => {
+        const setProperties: Record<string, string> = {};
+        Object.defineProperty(globalThis, 'document', {
+            configurable: true,
+            writable: true,
+            value: {
+                documentElement: {
+                    style: {
+                        setProperty(name: string, value: string) {
+                            setProperties[name] = value;
+                        },
+                    },
+                },
+            },
+        });
+
+        let videoSetterCalled = false;
+        const mockVideo = {
+            setSubtitlesSize: () => {
+                videoSetterCalled = true;
+            },
+            setSubtitlesOffset: () => {
+                videoSetterCalled = true;
+            },
+            setSubtitlesTextColor: () => {
+                videoSetterCalled = true;
+            },
+            setSubtitlesBackgroundColor: () => {
+                videoSetterCalled = true;
+            },
+            setSubtitlesOutlineColor: () => {
+                videoSetterCalled = true;
+            },
+        };
+
+        applyCustomSubtitleStyle(mockVideo);
+
+        assert.equal(videoSetterCalled, false);
+        assert.equal(setProperties['--nuvio-sub-font'], DEFAULT_SETTINGS.subtitleStyle.fontFamily);
+        assert.equal(setProperties['--nuvio-sub-bg'], '#00000000');
     });
 });

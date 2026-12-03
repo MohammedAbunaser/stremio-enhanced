@@ -8,5 +8,16 @@
         * {
             font-size: inherit;
         }
+
+        :global(.stremio-video-subtitles),
+        > div > div > div {
+            font-family: var(--nuvio-sub-font);
+            text-shadow: var(--nuvio-sub-shadow);
+        }
+
+        video::cue {
+            font-family: var(--nuvio-sub-font);
+            text-shadow: var(--nuvio-sub-shadow);
+        }
     }
 }
