@@ -44,6 +44,7 @@ const Video = require('./Video');
 const { default: Indicator } = require('./Indicator/Indicator');
 const { default: SpeedPill } = require('stremio/enhancements/speedPill/SpeedPill');
 const { useSkipSegments } = require('stremio/enhancements/skipSegments/useSkipSegments');
+const { useNextEpisodePreload } = require('stremio/enhancements/nextEpisode/useNextEpisodePreload');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const { default: useMediaSession } = require('./useMediaSession');
@@ -417,10 +418,6 @@ const Player = () => {
         streamStateChanged({ videoScale: nextScale });
     }, [video.state.videoScale, video.setVideoScale, streamStateChanged]);
 
-    const onDismissNextVideoPopup = React.useCallback(() => {
-        setNextVideoPopupDismissal({ stream: video.state.stream, programId: currentEpgVideo?.id });
-    }, [video.state.stream, currentEpgVideo?.id]);
-
     const onNextVideoRequested = React.useCallback(() => {
         if (isEpg) {
             return;
@@ -434,6 +431,32 @@ const Player = () => {
             handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, false);
         }
     }, [player.nextVideo, isEpg, handleNextVideoNavigation, profile.settings, cancelKeyboardSeek, nextVideo]);
+
+    const {
+        preloadedReady: nextEpisodePreloadedReady,
+        countdownSec: nextEpisodeCountdownSec,
+        cancelCountdown: cancelNextEpisodeCountdown,
+    } = useNextEpisodePreload({
+        hasNextVideo: !isEpg && player.nextVideo !== null,
+        remainingSec: !isEpg && nextVideoRemainingTime !== null ? nextVideoRemainingTime / 1000 : null,
+        inOutro: !isEpg && (
+            (outro !== null && video.state.time !== null && video.state.time >= outro) ||
+            activeSkipAction?.type === 'outro'
+        ),
+        nextVideoPopupOpen: !isEpg && nextVideoPopupOpen,
+        paused: video.state.paused === true,
+        streamKey: video.state.stream,
+        currentStream: player.selected?.stream ?? null,
+        nextStreams: player.nextStreams ?? null,
+        nextVideoDeepLinkPlayer: player.nextVideo?.deepLinks?.player ?? null,
+        libraryBingeGroup: player.libraryItem?.state?.bingeGroup ?? null,
+        onPlayNext: onNextVideoRequested,
+    });
+
+    const onDismissNextVideoPopup = React.useCallback(() => {
+        cancelNextEpisodeCountdown();
+        setNextVideoPopupDismissal({ stream: video.state.stream, programId: currentEpgVideo?.id });
+    }, [cancelNextEpisodeCountdown, video.state.stream, currentEpgVideo?.id]);
 
     const onVideoClick = React.useCallback(() => {
         if (video.state.paused !== null && !consumePlaybackSpeedHoldClick()) {
@@ -1057,6 +1080,8 @@ const Player = () => {
 
     return (
         <div ref={playerRef} className={classnames(styles['player-container'], { [styles['overlayHidden']]: overlayHidden })}
+            data-next-episode-ready={nextEpisodePreloadedReady ? 'true' : undefined}
+            data-next-episode-countdown={nextEpisodeCountdownSec !== null ? String(nextEpisodeCountdownSec) : undefined}
             onMouseDown={onContainerMouseDown}
             onMouseMove={onContainerMouseMove}
             onMouseOver={onContainerMouseMove}
