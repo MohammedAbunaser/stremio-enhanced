@@ -9,6 +9,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 const HOST = '127.0.0.1';
 const PORT = Number.parseInt(process.env.SUBSYNC_HELPER_PORT || '11479', 10);
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
+const SUBTITLE_FETCH_TIMEOUT_MS = 5_000;
 const CLI_TIMEOUT_MS = 30_000;
 
 const CORS_HEADERS = {
@@ -124,14 +126,60 @@ const runCli = (command, args) => new Promise((resolve, reject) => {
     });
 });
 
+const fetchSubtitleText = async (subtitleUrl) => {
+    const subRes = await fetch(subtitleUrl, {
+        signal: AbortSignal.timeout(SUBTITLE_FETCH_TIMEOUT_MS),
+    });
+    if (!subRes.ok) {
+        throw new Error(`Failed to fetch subtitle: HTTP ${subRes.status}`);
+    }
+
+    const contentLengthHeader = subRes.headers.get('content-length');
+    if (contentLengthHeader) {
+        const declaredLength = Number.parseInt(contentLengthHeader, 10);
+        if (Number.isFinite(declaredLength) && declaredLength > MAX_SUBTITLE_BYTES) {
+            throw new Error('Subtitle file exceeds 5 MB limit');
+        }
+    }
+
+    if (!subRes.body) {
+        const buffer = Buffer.from(await subRes.arrayBuffer());
+        if (buffer.length > MAX_SUBTITLE_BYTES) {
+            throw new Error('Subtitle file exceeds 5 MB limit');
+        }
+        return buffer.toString('utf8');
+    }
+
+    const reader = subRes.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+                break;
+            }
+            if (value) {
+                totalBytes += value.byteLength;
+                if (totalBytes > MAX_SUBTITLE_BYTES) {
+                    await reader.cancel();
+                    throw new Error('Subtitle file exceeds 5 MB limit');
+                }
+                chunks.push(Buffer.from(value));
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
+
+    return Buffer.concat(chunks).toString('utf8');
+};
+
 const runSync = async (engine, streamUrl, subtitleUrl) => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'stremio-subsync-'));
     try {
-        const subRes = await fetch(subtitleUrl);
-        if (!subRes.ok) {
-            throw new Error(`Failed to fetch subtitle: HTTP ${subRes.status}`);
-        }
-        const originalText = await subRes.text();
+        const originalText = await fetchSubtitleText(subtitleUrl);
         const inputPath = path.join(tmpDir, 'input.srt');
         const outputPath = path.join(tmpDir, 'output.srt');
         await writeFile(inputPath, originalText, 'utf8');
@@ -158,7 +206,13 @@ const runSync = async (engine, streamUrl, subtitleUrl) => {
 const engine = detectEngine();
 
 const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    let url;
+    try {
+        url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    } catch {
+        sendJson(res, 400, { ok: false, error: 'Malformed request URL' });
+        return;
+    }
 
     if (req.method === 'OPTIONS') {
         res.writeHead(204, CORS_HEADERS);

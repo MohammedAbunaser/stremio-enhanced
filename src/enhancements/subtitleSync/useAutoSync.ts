@@ -154,6 +154,7 @@ export const useAutoSync = ({
     const setAutoSyncEnabled = useCallback((value: boolean) => {
         setSetting('autoSyncSubtitles', value);
         if (!value) {
+            lastSyncedRef.current = null;
             setAutoSyncStatus(null);
         }
     }, []);
@@ -176,7 +177,11 @@ export const useAutoSync = ({
     );
 
     useEffect(() => {
-        if (!autoSyncEnabled || stream === null || !selectedTrackId || !isTrackLoaded) {
+        if (!autoSyncEnabled) {
+            lastSyncedRef.current = null;
+            return;
+        }
+        if (stream === null || !selectedTrackId || !isTrackLoaded) {
             return;
         }
 
@@ -184,8 +189,6 @@ export const useAutoSync = ({
         if (lastSynced !== null && lastSynced.stream === stream && lastSynced.trackId === selectedTrackId) {
             return;
         }
-
-        lastSyncedRef.current = { stream, trackId: selectedTrackId };
 
         const controller = new AbortController();
 
@@ -302,6 +305,10 @@ export const useAutoSync = ({
                 // Fail silently when helper or subtitle fetch is unavailable
                 if (!controller.signal.aborted) {
                     setAutoSyncStatus(null);
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    lastSyncedRef.current = { stream, trackId: selectedTrackId };
                 }
             }
         };
