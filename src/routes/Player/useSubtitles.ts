@@ -15,6 +15,66 @@ import {
     SUBTITLES_DELAY_STEP_MS,
 } from './subtitleDelay';
 
+const isArabicLanguage = (language?: string | null): boolean => {
+    if (!language) {
+        return false;
+    }
+
+    const value = language.trim().toLowerCase();
+    if (value === 'ar' || value === 'ara' || value.startsWith('ar-')) {
+        return true;
+    }
+
+    return normalizeLanguage(language) === 'ara';
+};
+
+const getLocalHelperBaseUrl = (helperUrl?: string | null): string | null => {
+    if (typeof helperUrl !== 'string') {
+        return null;
+    }
+    const trimmed = helperUrl.trim().replace(/\/+$/, '');
+    if (!trimmed) {
+        return null;
+    }
+    try {
+        const parsed = new URL(trimmed);
+        if (
+            (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+        ) {
+            return trimmed;
+        }
+    } catch {
+        return null;
+    }
+    return null;
+};
+
+const proxyArabicSubtitleUrl = (track: SubtitleTrack, helperBaseUrl: string | null): SubtitleTrack => {
+    if (!helperBaseUrl || !track.url || !isArabicLanguage(track.lang)) {
+        return track;
+    }
+    if (!/^https?:\/\//i.test(track.url)) {
+        return track;
+    }
+    if (track.url.startsWith(`${helperBaseUrl}/sub-utf8?`)) {
+        return track;
+    }
+    try {
+        const parsed = new URL(track.url);
+        if (parsed.pathname === '/sub-utf8' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')) {
+            return track;
+        }
+    } catch {
+        return track;
+    }
+
+    return {
+        ...track,
+        url: `${helperBaseUrl}/sub-utf8?url=${encodeURIComponent(track.url)}`,
+    };
+};
+
 const withFallbackLabels = (tracks?: SubtitleTrack[] | null): SubtitleTrack[] => {
     if (!Array.isArray(tracks)) {
         return [];
@@ -211,20 +271,24 @@ const useSubtitles = ({
     videoRef.current = video;
     settingsRef.current = settings;
 
-    const streamSubtitles = useMemo(() => {
-        return withFallbackLabels(player.selected?.stream.subtitles);
-    }, [player.selected]);
-
-    const externalSubtitles = useMemo(() => {
-        return withFallbackLabels(player.subtitles);
-    }, [player.subtitles]);
-
     const [allowedSubtitleLanguages, setAllowedSubtitleLanguages] = useState<string[]>(
         () => getSetting('allowedSubtitleLanguages')
     );
     const [suppressSubtitlesLoadedToast, setSuppressSubtitlesLoadedToast] = useState<boolean>(
         () => getSetting('suppressSubtitlesLoadedToast')
     );
+    const [autoSyncHelperUrl, setAutoSyncHelperUrl] = useState<string>(
+        () => getSetting('autoSyncHelperUrl')
+    );
+
+    const streamSubtitles = useMemo(() => {
+        return withFallbackLabels(player.selected?.stream.subtitles);
+    }, [player.selected]);
+
+    const externalSubtitles = useMemo(() => {
+        const helperBaseUrl = getLocalHelperBaseUrl(autoSyncHelperUrl);
+        return withFallbackLabels(player.subtitles).map((track) => proxyArabicSubtitleUrl(track, helperBaseUrl));
+    }, [autoSyncHelperUrl, player.subtitles]);
     const prevSubtitleStyleRef = useRef<SubtitleStyleSettings | null>(null);
     const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
     const [loadedExtraTrackId, setLoadedExtraTrackId] = useState<string | null>(null);
@@ -271,6 +335,9 @@ const useSubtitles = ({
             });
             setSuppressSubtitlesLoadedToast((prev) => (
                 prev === nextSettings.suppressSubtitlesLoadedToast ? prev : nextSettings.suppressSubtitlesLoadedToast
+            ));
+            setAutoSyncHelperUrl((prev) => (
+                prev === nextSettings.autoSyncHelperUrl ? prev : nextSettings.autoSyncHelperUrl
             ));
             const prevStyle = prevSubtitleStyleRef.current;
             if (!prevStyle || !areSubtitleStylesEqual(prevStyle, nextSettings.subtitleStyle)) {

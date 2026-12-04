@@ -4,8 +4,8 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    height: 4rem;
-    padding: 0 1.5rem;
+    min-height: 4rem;
+    padding: 0.65rem 1.5rem;
     margin-bottom: 0.5rem;
     border-radius: var(--border-radius);
 
@@ -30,12 +30,15 @@
         .variant-label {
             flex: 1;
             min-width: 0;
-            font-size: 1.1rem;
-            line-height: 1.5rem;
+            font-size: 1.05rem;
+            line-height: 1.35rem;
             color: var(--foreground-color-primary);
-            text-wrap: nowrap;
-            text-overflow: ellipsis;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
             overflow: hidden;
+            white-space: normal;
+            word-break: break-word;
         }
 
         .ass-badge {

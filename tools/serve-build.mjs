@@ -32,6 +32,41 @@ const CANDIDATE_SCALES = [
 
 const TIMESTAMP_LINE_RE =
     /^\s*(\d{1,3}:)?(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*(\d{1,3}:)?(\d{2}):(\d{2})[.,](\d{1,3})(?:\s.*)?$/;
+const NO_EMBEDDED_SUBTITLES_RE = /matches no streams|does not contain any stream/i;
+
+const WINDOWS_1252_REVERSE = new Map([
+    [0x20AC, 0x80],
+    [0x201A, 0x82],
+    [0x0192, 0x83],
+    [0x201E, 0x84],
+    [0x2026, 0x85],
+    [0x2020, 0x86],
+    [0x2021, 0x87],
+    [0x02C6, 0x88],
+    [0x2030, 0x89],
+    [0x0160, 0x8A],
+    [0x2039, 0x8B],
+    [0x0152, 0x8C],
+    [0x017D, 0x8E],
+    [0x2018, 0x91],
+    [0x2019, 0x92],
+    [0x201C, 0x93],
+    [0x201D, 0x94],
+    [0x2022, 0x95],
+    [0x2013, 0x96],
+    [0x2014, 0x97],
+    [0x02DC, 0x98],
+    [0x2122, 0x99],
+    [0x0161, 0x9A],
+    [0x203A, 0x9B],
+    [0x0153, 0x9C],
+    [0x017E, 0x9E],
+    [0x0178, 0x9F],
+]);
+
+const ARABIC_MOJIBAKE_RE =
+    /[ØÙ](?:[\u0080-\u00BF]|[\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178])/;
+const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -320,7 +355,54 @@ const readJsonBody = (req) => new Promise((resolve, reject) => {
     req.on('error', reject);
 });
 
-const fetchSubtitleText = async (subtitleUrl) => {
+const redecodeDoubleEncodedUtf8 = (text) => {
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (code <= 0xFF) {
+            bytes[i] = code;
+        } else {
+            const mapped = WINDOWS_1252_REVERSE.get(code);
+            if (mapped === undefined) {
+                return null;
+            }
+            bytes[i] = mapped;
+        }
+    }
+    try {
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return ARABIC_SCRIPT_RE.test(decoded) ? decoded : null;
+    } catch {
+        return null;
+    }
+};
+
+const decodeSubtitleBytes = (rawBytes) => {
+    const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
+    let text;
+    try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        return new TextDecoder('windows-1256').decode(bytes).replace(/^\uFEFF/, '');
+    }
+
+    text = text.replace(/^\uFEFF/, '');
+
+    if (ARABIC_MOJIBAKE_RE.test(text)) {
+        const fullFixed = redecodeDoubleEncodedUtf8(text);
+        if (fullFixed !== null) {
+            return fullFixed.replace(/^\uFEFF/, '');
+        }
+        return text
+            .split('\n')
+            .map((line) => (ARABIC_MOJIBAKE_RE.test(line) ? (redecodeDoubleEncodedUtf8(line) ?? line) : line))
+            .join('\n');
+    }
+
+    return text;
+};
+
+const fetchSubtitleBytes = async (subtitleUrl) => {
     const subRes = await fetch(subtitleUrl, {
         signal: AbortSignal.timeout(SUBTITLE_FETCH_TIMEOUT_MS),
     });
@@ -341,7 +423,7 @@ const fetchSubtitleText = async (subtitleUrl) => {
         if (buffer.length > MAX_SUBTITLE_BYTES) {
             throw new Error('Subtitle file exceeds 5 MB limit');
         }
-        return buffer.toString('utf8');
+        return buffer;
     }
 
     const reader = subRes.body.getReader();
@@ -367,7 +449,12 @@ const fetchSubtitleText = async (subtitleUrl) => {
         reader.releaseLock();
     }
 
-    return Buffer.concat(chunks).toString('utf8');
+    return Buffer.concat(chunks);
+};
+
+const fetchSubtitleText = async (subtitleUrl) => {
+    const bytes = await fetchSubtitleBytes(subtitleUrl);
+    return decodeSubtitleBytes(bytes);
 };
 
 const FFMPEG_PATH = resolveFfmpegPath();
@@ -454,7 +541,11 @@ const extractEmbeddedSrt = (streamUrl) => new Promise((resolve, reject) => {
         if (code === 0 || (timedOut && parseSubtitleCues(output).length >= MIN_CUES)) {
             finishResolve(output);
         } else {
-            finishReject(new Error(stderrText.trim() || `ffmpeg exited with code ${code}`));
+            const err = new Error(stderrText.trim() || `ffmpeg exited with code ${code}`);
+            if (NO_EMBEDDED_SUBTITLES_RE.test(stderrText)) {
+                err.code = 'NO_EMBEDDED_SUBTITLES';
+            }
+            finishReject(err);
         }
     });
 });
@@ -511,6 +602,33 @@ const proxyServer = http.createServer(async (req, res) => {
         return;
     }
 
+    if (parsedUrl && req.method === 'GET' && parsedUrl.pathname === '/sub-utf8') {
+        const targetUrl = parsedUrl.searchParams.get('url');
+        if (!isValidHttpUrl(targetUrl)) {
+            sendJson(req, res, 400, { ok: false, error: 'Valid http(s) url query parameter is required' });
+            return;
+        }
+
+        try {
+            const rawBytes = await fetchSubtitleBytes(targetUrl);
+            const cleanText = decodeSubtitleBytes(rawBytes);
+            const body = Buffer.from(`\uFEFF${cleanText}`, 'utf8');
+            res.writeHead(200, {
+                ...getProxyCorsHeaders(req),
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Content-Length': body.length,
+                'Cache-Control': 'public, max-age=300',
+            });
+            res.end(body);
+        } catch (error) {
+            sendJson(req, res, 502, {
+                ok: false,
+                error: error instanceof Error ? error.message : 'Failed to fetch subtitle',
+            });
+        }
+        return;
+    }
+
     if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/sync') {
         try {
             const body = await readJsonBody(req);
@@ -521,12 +639,27 @@ const proxyServer = http.createServer(async (req, res) => {
                 return;
             }
 
-            const [embeddedSrt, externalSub] = await Promise.all([
-                extractEmbeddedSrt(streamUrl),
-                fetchSubtitleText(subtitleUrl),
-            ]);
+            let embeddedSrt;
+            let externalSub;
+            try {
+                [embeddedSrt, externalSub] = await Promise.all([
+                    extractEmbeddedSrt(streamUrl),
+                    fetchSubtitleText(subtitleUrl),
+                ]);
+            } catch (err) {
+                if (err && err.code === 'NO_EMBEDDED_SUBTITLES') {
+                    sendJson(req, res, 200, { ok: false, reason: 'no_embedded_subtitles' });
+                    return;
+                }
+                throw err;
+            }
 
             const referenceCues = parseSubtitleCues(embeddedSrt);
+            if (referenceCues.length === 0) {
+                sendJson(req, res, 200, { ok: false, reason: 'no_embedded_subtitles' });
+                return;
+            }
+
             const targetCues = parseSubtitleCues(externalSub);
 
             if (referenceCues.length < MIN_CUES || targetCues.length < MIN_CUES) {

@@ -32,6 +32,16 @@ type Props = {
 
 const hasValidLabel = (label?: string) => label && label.length > 0 && !label.startsWith('http');
 const ASS_BADGE = 'ASS';
+const SUBTITLE_EXT_RE = /\.(srt|vtt|ass)$/i;
+
+const formatDisplayLabel = (label: string): string => {
+    const cleaned = label
+        .replace(SUBTITLE_EXT_RE, '')
+        .replace(/[._]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return cleaned.length > 0 ? cleaned : label;
+};
 
 const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = null, onSelect }: Props) => {
     const { t } = useTranslation();
@@ -40,7 +50,8 @@ const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = nu
     const triggers = useMemo(() => [buttonRef], []);
 
     const downloadUrl = track.fallbackUrl || track.url;
-    const variantLabel = hasValidLabel(track.label) ? track.label : languages.label(track.lang);
+    const rawVariantLabel = hasValidLabel(track.label) ? track.label! : languages.label(track.lang);
+    const variantLabel = hasValidLabel(track.label) ? formatDisplayLabel(rawVariantLabel) : rawVariantLabel;
     const downloadFileName = hasValidLabel(track.label) ? track.label : `subtitle-${track.lang || 'unknown'}`;
     const canCopyUrl = typeof downloadUrl === 'string' && !downloadUrl.startsWith('blob:');
     const hoverTitle = hasValidLabel(track.label)

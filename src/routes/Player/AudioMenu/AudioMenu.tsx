@@ -17,11 +17,26 @@ const englishLanguageNames = typeof Intl !== 'undefined' && typeof Intl.DisplayN
     : null;
 
 const BCP47_LIKE_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
+const SHORT_LANG_CODE_RE = /^[a-z]{2,3}$/i;
 
-const formatAudioLanguage = (lang: string): string => {
+const getNativeAudioLanguage = (lang: string): string => {
     const trimmed = typeof lang === 'string' ? lang.trim() : '';
     if (!trimmed) {
         return languages.label(lang);
+    }
+
+    const found = languages.find(trimmed) ?? languages.find(trimmed.toLowerCase());
+    if (found?.label) {
+        return found.label;
+    }
+
+    return languages.label(lang);
+};
+
+const getEnglishAudioLanguage = (lang: string): string | null => {
+    const trimmed = typeof lang === 'string' ? lang.trim() : '';
+    if (!trimmed || trimmed.toLowerCase() === 'und') {
+        return null;
     }
 
     const found = languages.find(trimmed) ?? languages.find(trimmed.toLowerCase());
@@ -35,25 +50,73 @@ const formatAudioLanguage = (lang: string): string => {
                         return displayName;
                     }
                 } catch {
-                    // Fall back to langs English name / languages.label below.
+                    // Fall back to langs English name below.
                 }
             }
         }
         if (found.name) {
             return found.name;
         }
-    } else if (englishLanguageNames && trimmed.toLowerCase() !== 'und' && BCP47_LIKE_RE.test(trimmed)) {
+    } else if (englishLanguageNames && BCP47_LIKE_RE.test(trimmed)) {
         try {
             const displayName = englishLanguageNames.of(trimmed);
             if (displayName && displayName.toLowerCase() !== trimmed.toLowerCase() && displayName !== 'root') {
                 return displayName;
             }
         } catch {
-            // Fall back to languages.label below.
+            // Unable to resolve English display name.
         }
     }
 
-    return languages.label(lang);
+    return null;
+};
+
+const isRedundantTrackLabel = (
+    rawLabel: string,
+    lang: string,
+    nativeName: string,
+    englishName: string | null,
+): boolean => {
+    const trimmed = rawLabel.trim();
+    if (!trimmed) {
+        return true;
+    }
+
+    const lower = trimmed.toLowerCase();
+    const trimmedLang = typeof lang === 'string' ? lang.trim().toLowerCase() : '';
+    if (trimmedLang && lower === trimmedLang) {
+        return true;
+    }
+    if (nativeName && lower === nativeName.trim().toLowerCase()) {
+        return true;
+    }
+    if (englishName && lower === englishName.trim().toLowerCase()) {
+        return true;
+    }
+    if (lower === 'und') {
+        return true;
+    }
+    if (SHORT_LANG_CODE_RE.test(trimmed) && (languages.find(trimmed) || languages.find(lower))) {
+        return true;
+    }
+
+    return false;
+};
+
+const formatAudioTrackSublabel = (lang: string, label: string, nativeName: string): string => {
+    const englishName = getEnglishAudioLanguage(lang);
+    const trimmedLabel = typeof label === 'string' ? label.trim() : '';
+    const extraInfo = isRedundantTrackLabel(trimmedLabel, lang, nativeName, englishName)
+        ? ''
+        : trimmedLabel;
+
+    if (englishName && extraInfo) {
+        return `${englishName} • ${extraInfo}`;
+    }
+    if (englishName) {
+        return englishName;
+    }
+    return extraInfo;
 };
 
 const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedAudioTrackId, audioTracks, onAudioTrackSelected }: Props, ref) => {
@@ -77,30 +140,38 @@ const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedA
                 </div>
                 <div className={styles['list']}>
                     {
-                        audioTracks.map(({ id, label, lang }, index) => (
-                            <Button
-                                key={index}
-                                title={label}
-                                className={classNames(styles['option'], { 'selected': selectedAudioTrackId === id })}
-                                data-id={id}
-                                onClick={onAudioTrackClick}
-                            >
-                                <div className={styles['info']}>
-                                    <div className={styles['lang']}>
-                                        {formatAudioLanguage(lang)}
+                        audioTracks.map(({ id, label, lang }, index) => {
+                            const nativeName = getNativeAudioLanguage(lang);
+                            const subLabel = formatAudioTrackSublabel(lang, label, nativeName);
+                            return (
+                                <Button
+                                    key={index}
+                                    title={subLabel ? `${nativeName} — ${subLabel}` : nativeName}
+                                    className={classNames(styles['option'], { 'selected': selectedAudioTrackId === id })}
+                                    data-id={id}
+                                    onClick={onAudioTrackClick}
+                                >
+                                    <div className={styles['info']}>
+                                        <div className={styles['lang']}>
+                                            {nativeName}
+                                        </div>
+                                        {subLabel ?
+                                            <div className={styles['label']}>
+                                                {subLabel}
+                                            </div>
+                                            :
+                                            null
+                                        }
                                     </div>
-                                    <div className={styles['label']}>
-                                        {label}
-                                    </div>
-                                </div>
-                                {
-                                    selectedAudioTrackId === id ?
-                                        <div className={styles['icon']} />
-                                        :
-                                        null
-                                }
-                            </Button>
-                        ))
+                                    {
+                                        selectedAudioTrackId === id ?
+                                            <div className={styles['icon']} />
+                                            :
+                                            null
+                                    }
+                                </Button>
+                            );
+                        })
                     }
                 </div>
             </div>
