@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ColorInput, MultiselectMenu, Toggle } from 'stremio/components';
+import { getSettings, setSetting, subscribeSettings, type NuvioSettings, type SkipSegmentsSettings } from 'stremio/enhancements/config';
 import { Group, Row } from '../components';
 import SubtitlesPreview from './SubtitlesPreview';
 import usePlayerOptions from './usePlayerOptions';
@@ -9,8 +10,114 @@ type Props = {
     profile: Profile,
 };
 
+type BooleanNuvioSettingKey =
+    | 'preferOriginalAudio'
+    | 'autoSyncSubtitles'
+    | 'suppressSubtitlesLoadedToast'
+    | 'enableNextEpisodePreload'
+    | 'showAnimeFillerBadges';
+
+type SkipSegmentSettingKey = keyof SkipSegmentsSettings;
+
+const ALLOWED_SUBTITLE_LANGUAGES = ['eng', 'en', 'ara', 'ar'];
+
+const NUVIO_TOGGLES: { rowId: string, key: BooleanNuvioSettingKey, labelKey: string, defaultLabel: string }[] = [
+    {
+        rowId: 'nuvioPreferOriginalAudio',
+        key: 'preferOriginalAudio',
+        labelKey: 'NUVIO_PREFER_ORIGINAL_AUDIO',
+        defaultLabel: 'Prefer Original Audio',
+    },
+    {
+        rowId: 'nuvioAutoSyncSubtitles',
+        key: 'autoSyncSubtitles',
+        labelKey: 'NUVIO_AUTO_SYNC_SUBTITLES',
+        defaultLabel: 'Auto-Sync Subtitles',
+    },
+    {
+        rowId: 'nuvioSuppressSubtitlesPopup',
+        key: 'suppressSubtitlesLoadedToast',
+        labelKey: 'NUVIO_HIDE_SUBTITLES_LOADED_POPUP',
+        defaultLabel: 'Hide "Subtitles Loaded" Popup',
+    },
+    {
+        rowId: 'nuvioNextEpisodePreload',
+        key: 'enableNextEpisodePreload',
+        labelKey: 'NUVIO_NEXT_EPISODE_PRELOAD',
+        defaultLabel: 'Next-Episode Auto-Preload & Countdown',
+    },
+    {
+        rowId: 'nuvioAnimeFillerBadges',
+        key: 'showAnimeFillerBadges',
+        labelKey: 'NUVIO_ANIME_FILLER_BADGES',
+        defaultLabel: 'Anime Filler Badges',
+    },
+];
+
+const SKIP_SEGMENT_TOGGLES: { rowId: string, key: SkipSegmentSettingKey, labelKey: string, defaultLabel: string }[] = [
+    {
+        rowId: 'nuvioSkipEnabled',
+        key: 'enabled',
+        labelKey: 'NUVIO_ENABLE_SKIP_SEGMENTS',
+        defaultLabel: 'Enable Skip Segments',
+    },
+    {
+        rowId: 'nuvioSkipIntro',
+        key: 'intro',
+        labelKey: 'NUVIO_SKIP_INTRO',
+        defaultLabel: 'Skip Intro',
+    },
+    {
+        rowId: 'nuvioSkipRecap',
+        key: 'recap',
+        labelKey: 'NUVIO_SKIP_RECAP',
+        defaultLabel: 'Skip Recap',
+    },
+    {
+        rowId: 'nuvioSkipOutro',
+        key: 'outro',
+        labelKey: 'NUVIO_SKIP_OUTRO',
+        defaultLabel: 'Skip Outro',
+    },
+    {
+        rowId: 'nuvioSkipPostCredits',
+        key: 'postCredits',
+        labelKey: 'NUVIO_SKIP_POST_CREDITS',
+        defaultLabel: 'Skip to Post-Credits',
+    },
+];
+
 const Player = ({ profile }: Props) => {
     const { t } = useTranslation();
+    const [nuvioSettings, setNuvioSettings] = useState<NuvioSettings>(() => getSettings());
+
+    useEffect(() => {
+        return subscribeSettings(setNuvioSettings);
+    }, []);
+
+    const toggleAllowedSubtitles = useCallback(() => {
+        const current = getSettings();
+        setSetting(
+            'allowedSubtitleLanguages',
+            current.allowedSubtitleLanguages.length > 0 ? [] : [...ALLOWED_SUBTITLE_LANGUAGES],
+        );
+    }, []);
+
+    const toggleNuvioBoolean = useCallback((key: BooleanNuvioSettingKey) => {
+        const current = getSettings();
+        setSetting(key, !current[key]);
+    }, []);
+
+    const toggleSkipSegment = useCallback((key: SkipSegmentSettingKey) => {
+        const current = getSettings();
+        if (key !== 'enabled' && !current.skipSegments.enabled) {
+            return;
+        }
+        setSetting('skipSegments', {
+            ...current.skipSegments,
+            [key]: !current.skipSegments[key],
+        });
+    }, []);
 
     const {
         subtitlesLanguageSelect,
@@ -83,6 +190,47 @@ const Player = ({ profile }: Props) => {
                 <Row rowId={'external'} label={t('SETTINGS_PLAY_IN_EXTERNAL_PLAYER')} control={'wide'}>
                     <MultiselectMenu className={'multiselect'} portal={true} {...playInExternalPlayerSelect} />
                 </Row>
+            </Group>
+            <Group title={t('NUVIO_ENHANCEMENTS', { defaultValue: 'Nuvio Enhancements' })}>
+                <Row
+                    rowId={'nuvioSubtitlesFilter'}
+                    label={t('NUVIO_ENGLISH_ARABIC_SUBTITLES', { defaultValue: 'English & Arabic Subtitles Only' })}
+                >
+                    <Toggle
+                        aria-label={t('NUVIO_ENGLISH_ARABIC_SUBTITLES', { defaultValue: 'English & Arabic Subtitles Only' })}
+                        checked={nuvioSettings.allowedSubtitleLanguages.length > 0}
+                        onClick={toggleAllowedSubtitles}
+                    />
+                </Row>
+                {NUVIO_TOGGLES.map(({ rowId, key, labelKey, defaultLabel }) => {
+                    const label = t(labelKey, { defaultValue: defaultLabel });
+                    return (
+                        <Row key={rowId} rowId={rowId} label={label}>
+                            <Toggle
+                                aria-label={label}
+                                checked={nuvioSettings[key]}
+                                onClick={() => toggleNuvioBoolean(key)}
+                            />
+                        </Row>
+                    );
+                })}
+            </Group>
+            <Group title={t('NUVIO_SKIP_SEGMENTS', { defaultValue: 'Skip Segments' })}>
+                {SKIP_SEGMENT_TOGGLES.map(({ rowId, key, labelKey, defaultLabel }) => {
+                    const label = t(labelKey, { defaultValue: defaultLabel });
+                    const disabled = key !== 'enabled' && !nuvioSettings.skipSegments.enabled;
+                    return (
+                        <Row key={rowId} rowId={rowId} label={label}>
+                            <Toggle
+                                aria-label={label}
+                                checked={nuvioSettings.skipSegments[key]}
+                                disabled={disabled}
+                                tabIndex={disabled ? -1 : 0}
+                                onClick={() => toggleSkipSegment(key)}
+                            />
+                        </Row>
+                    );
+                })}
             </Group>
         </React.Fragment>
     );
