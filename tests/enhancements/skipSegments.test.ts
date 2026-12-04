@@ -10,6 +10,10 @@ import {
     resolveMalId,
     type SkipSegment,
 } from '../../src/enhancements/skipSegments/segmentMatcher.ts';
+import {
+    getSegmentKeyForAction,
+    reconcileDismissedKeys,
+} from '../../src/enhancements/skipSegments/useSkipSegments.ts';
 
 function createMemoryStorage() {
     const store = new Map<string, string>();
@@ -362,5 +366,36 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
         ]);
         assert.ok(requestedUrls.includes('https://arm.haglund.dev/api/v2/kitsu?id=7442'));
         assert.ok(requestedUrls.includes('https://api.aniskip.com/v2/skip-times/16498/1?types=op&types=ed&types=recap&episodeLength=0'));
+    });
+
+    it('keeps dismissed segments suppressed inside their window and clears dismissal once left', () => {
+        const segments: SkipSegment[] = [
+            { type: 'intro', start: 85, end: 175 },
+            { type: 'outro', start: 1320, end: 1410 },
+        ];
+
+        const introAction = getActiveSkipAction(95, segments, [], ALL_ENABLED);
+        assert.ok(introAction);
+        const introKey = getSegmentKeyForAction(introAction, 95, segments);
+        assert.equal(introKey, 'intro:85');
+
+        // Explicit dismissal stays active while currentTimeSec remains inside the intro window.
+        let dismissedKeys = [introKey];
+        const stillInsideAction = getActiveSkipAction(140, segments, [], ALL_ENABLED);
+        assert.ok(stillInsideAction);
+        const stillInsideKey = getSegmentKeyForAction(stillInsideAction, 140, segments);
+        dismissedKeys = reconcileDismissedKeys(dismissedKeys, stillInsideKey);
+        assert.deepEqual(dismissedKeys, ['intro:85']);
+
+        // Leaving the segment window (past end or rewound before start) clears the dismissal.
+        assert.equal(getActiveSkipAction(175, segments, [], ALL_ENABLED), null);
+        dismissedKeys = reconcileDismissedKeys(dismissedKeys, null);
+        assert.deepEqual(dismissedKeys, []);
+
+        // Rewinding back into the intro window makes the skip action visible again.
+        const rewoundAction = getActiveSkipAction(100, segments, [], ALL_ENABLED);
+        assert.ok(rewoundAction);
+        const rewoundKey = getSegmentKeyForAction(rewoundAction, 100, segments);
+        assert.equal(dismissedKeys.includes(rewoundKey), false);
     });
 });

@@ -26,13 +26,14 @@ type Props = {
     track: SubtitlesTrack,
     selected: boolean,
     loading?: boolean,
+    autoSyncStatus?: string | null,
     onSelect: (track: SubtitlesTrack) => void,
 };
 
 const hasValidLabel = (label?: string) => label && label.length > 0 && !label.startsWith('http');
 const ASS_BADGE = 'ASS';
 
-const SubtitleVariant = ({ track, selected, loading = false, onSelect }: Props) => {
+const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = null, onSelect }: Props) => {
     const { t } = useTranslation();
     const toast = useToast();
     const buttonRef = useRef<HTMLElement>(null);
@@ -81,6 +82,7 @@ const SubtitleVariant = ({ track, selected, loading = false, onSelect }: Props) 
                         {variantLabel}
                     </div>
                     {track.ass ? <div className={styles['ass-badge']}>{ASS_BADGE}</div> : null}
+                    {autoSyncStatus ? <span className={styles['auto-sync-badge']}>{autoSyncStatus}</span> : null}
                 </div>
                 <div className={styles['variant-origin']}>
                     {t(track.origin)}

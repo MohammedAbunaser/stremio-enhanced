@@ -251,9 +251,13 @@ export const useAutoSync = ({
                                 ? result.offsetMs + activeTimeMs * (result.scale - 1)
                                 : result.offsetMs;
                         const roundedOffset = Math.round(effectiveOffsetMs);
-                        if (result.confidence >= MIN_CONFIDENCE && Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
-                            onDelayChangedRef.current(roundedOffset);
-                            setAutoSyncStatus(formatSyncStatus(roundedOffset));
+                        if (result.confidence >= MIN_CONFIDENCE) {
+                            if (Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
+                                onDelayChangedRef.current(roundedOffset);
+                                setAutoSyncStatus(formatSyncStatus(roundedOffset));
+                            } else {
+                                setAutoSyncStatus('Auto-synced');
+                            }
                             return;
                         }
                     }
@@ -348,8 +352,10 @@ export const useAutoSync = ({
                     if (Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
                         onDelayChangedRef.current(roundedOffset);
                         setAutoSyncStatus(formatSyncStatus(roundedOffset));
-                        return;
+                    } else {
+                        setAutoSyncStatus('Auto-synced');
                     }
+                    return;
                 }
 
                 setAutoSyncStatus(null);

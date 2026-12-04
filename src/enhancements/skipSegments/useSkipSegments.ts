@@ -112,7 +112,7 @@ const previewToCues = (preview?: SubtitlePreviewCue[] | null): Cue[] => {
     return cues;
 };
 
-const getSegmentKeyForAction = (
+export const getSegmentKeyForAction = (
     action: SkipAction,
     currentTimeSec: number,
     segments: SkipSegment[]
@@ -123,6 +123,20 @@ const getSegmentKeyForAction = (
     );
     const start = matched ? matched.start : action.targetSec;
     return `${action.type}:${start}`;
+};
+
+export const reconcileDismissedKeys = (
+    dismissedKeys: string[],
+    activeSegmentKey: string | null
+): string[] => {
+    if (dismissedKeys.length === 0) {
+        return dismissedKeys;
+    }
+    if (!activeSegmentKey) {
+        return [];
+    }
+    const next = dismissedKeys.filter((key) => key === activeSegmentKey);
+    return next.length === dismissedKeys.length ? dismissedKeys : next;
 };
 
 export const useSkipSegments = ({
@@ -224,6 +238,10 @@ export const useSkipSegments = ({
         return getSegmentKeyForAction(rawAction, currentTimeSec, mergedSegments);
     }, [rawAction, currentTimeSec, mergedSegments]);
 
+    useEffect(() => {
+        setDismissedKeys((prev) => reconcileDismissedKeys(prev, activeSegmentKey));
+    }, [activeSegmentKey]);
+
     const activeAction = useMemo(() => {
         if (!rawAction || !activeSegmentKey) {
             return null;
@@ -248,12 +266,7 @@ export const useSkipSegments = ({
             return;
         }
         onSeekMs(Math.round(activeAction.targetSec * 1000));
-        if (activeSegmentKey) {
-            setDismissedKeys((prev) =>
-                prev.includes(activeSegmentKey) ? prev : [...prev, activeSegmentKey]
-            );
-        }
-    }, [activeAction, activeSegmentKey, onSeekMs]);
+    }, [activeAction, onSeekMs]);
 
     const outroStartMs = useMemo(() => {
         const outroSeg = fetchedSegments.find((seg) => seg.type === 'outro');
