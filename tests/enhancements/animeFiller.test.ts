@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    FILLER_CACHE_STORAGE_KEY,
+    fetchAnimeFillerEpisodes,
+} from '../../src/enhancements/animeFiller/fetchAnimeFillers.ts';
+
+function createMemoryStorage() {
+    const store = new Map<string, string>();
+    return {
+        get length() {
+            return store.size;
+        },
+        clear() {
+            store.clear();
+        },
+        getItem(key: string) {
+            return store.has(key) ? store.get(key)! : null;
+        },
+        key(index: number) {
+            return Array.from(store.keys())[index] ?? null;
+        },
+        removeItem(key: string) {
+            store.delete(key);
+        },
+        setItem(key: string, value: string) {
+            store.set(key, String(value));
+        },
+    };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+    return {
+        ok: status >= 200 && status < 300,
+        status,
+        async json() {
+            return body;
+        },
+    } as unknown as Response;
+}
+
+describe('enhancements/animeFiller', () => {
+    const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const originalFetch = globalThis.fetch;
+    let memoryStorage: ReturnType<typeof createMemoryStorage>;
+
+    beforeEach(() => {
+        memoryStorage = createMemoryStorage();
+        Object.defineProperty(globalThis, 'localStorage', {
+            configurable: true,
+            writable: true,
+            value: memoryStorage,
+        });
+    });
+
+    afterEach(() => {
+        globalThis.fetch = originalFetch;
+        if (originalLocalStorage) {
+            Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+        } else {
+            delete (globalThis as { localStorage?: unknown }).localStorage;
+        }
+    });
+
+    it('resolves MAL ID, paginates Jikan episodes, and extracts only filler === true numbers', async () => {
+        const calls: string[] = [];
+        globalThis.fetch = (async (input: string | URL | Request) => {
+            const url = String(input);
+            calls.push(url);
+
+            if (url === 'https://arm.haglund.dev/api/v2/imdb?id=tt0409591') {
+                return jsonResponse([{ myanimelist: 20 }]);
+            }
+            if (url === 'https://api.jikan.moe/v4/anime/20/episodes?page=1') {
+                return jsonResponse({
+                    pagination: { last_visible_page: 2, has_next_page: true },
+                    data: [
+                        { mal_id: 1, title: 'Enter: Naruto Uzumaki!', filler: false, recap: false },
+                        { mal_id: 26, title: 'Special Report', filler: true, recap: true },
+                        { mal_id: 97, title: 'Kidnapped!', filler: true, recap: false },
+                    ],
+                });
+            }
+            if (url === 'https://api.jikan.moe/v4/anime/20/episodes?page=2') {
+                return jsonResponse({
+                    pagination: { last_visible_page: 2, has_next_page: false },
+                    data: [
+                        { mal_id: 101, title: 'Gotta See! Gotta Know!', filler: true, recap: false },
+                        { mal_id: 102, title: 'Mission: Help an Old Friend', filler: false, recap: false },
+                    ],
+                });
+            }
+
+            return jsonResponse({}, 404);
+        }) as typeof globalThis.fetch;
+
+        const fillers = await fetchAnimeFillerEpisodes('tt0409591', 1);
+        assert.deepEqual(fillers, [26, 97, 101]);
+        assert.deepEqual(calls, [
+            'https://arm.haglund.dev/api/v2/imdb?id=tt0409591',
+            'https://api.jikan.moe/v4/anime/20/episodes?page=1',
+            'https://api.jikan.moe/v4/anime/20/episodes?page=2',
+        ]);
+    });
+
+    it('returns [] cleanly for non-anime without calling Jikan and caches the empty result', async () => {
+        const calls: string[] = [];
+        globalThis.fetch = (async (input: string | URL | Request) => {
+            const url = String(input);
+            calls.push(url);
+
+            if (url.startsWith('https://arm.haglund.dev/api/v2/imdb')) {
+                return jsonResponse([], 200);
+            }
+
+            throw new Error(`Unexpected call to ${url}`);
+        }) as typeof globalThis.fetch;
+
+        const first = await fetchAnimeFillerEpisodes('tt0903747', 1);
+        assert.deepEqual(first, []);
+        assert.equal(calls.length, 1);
+        assert.equal(calls.some((url) => url.includes('api.jikan.moe')), false);
+
+        const second = await fetchAnimeFillerEpisodes('tt0903747', 1);
+        assert.deepEqual(second, []);
+        assert.equal(calls.length, 1);
+    });
+
+    it('serves cached filler episodes on repeat calls without hitting fetch', async () => {
+        let fetchCount = 0;
+        globalThis.fetch = (async (input: string | URL | Request) => {
+            fetchCount += 1;
+            const url = String(input);
+            if (url.includes('arm.haglund.dev')) {
+                return jsonResponse([{ myanimelist: 21 }]);
+            }
+            if (url === 'https://api.jikan.moe/v4/anime/21/episodes?page=1') {
+                return jsonResponse({
+                    pagination: { last_visible_page: 1, has_next_page: false },
+                    data: [
+                        { mal_id: 54, filler: true },
+                        { mal_id: 55, filler: true },
+                        { mal_id: 56, filler: false },
+                    ],
+                });
+            }
+            return jsonResponse({}, 404);
+        }) as typeof globalThis.fetch;
+
+        const first = await fetchAnimeFillerEpisodes('tt0388629', 1);
+        assert.deepEqual(first, [54, 55]);
+        assert.equal(fetchCount, 2);
+
+        const second = await fetchAnimeFillerEpisodes('tt0388629', 1);
+        assert.deepEqual(second, [54, 55]);
+        assert.equal(fetchCount, 2);
+
+        const cachedRaw = memoryStorage.getItem(FILLER_CACHE_STORAGE_KEY);
+        assert.ok(cachedRaw);
+        const parsed = JSON.parse(cachedRaw);
+        assert.deepEqual(parsed['tt0388629|1'].episodes, [54, 55]);
+    });
+
+    it('fails silently on network errors and HTTP 429 without poisoning cache', async () => {
+        let attempt = 0;
+        globalThis.fetch = (async (input: string | URL | Request) => {
+            const url = String(input);
+            if (url.includes('arm.haglund.dev')) {
+                return jsonResponse([{ myanimelist: 269 }]);
+            }
+            attempt += 1;
+            if (attempt === 1) {
+                throw new Error('Network unreachable');
+            }
+            if (attempt === 2) {
+                return jsonResponse({ error: 'Rate limited' }, 429);
+            }
+            return jsonResponse({
+                pagination: { last_visible_page: 1, has_next_page: false },
+                data: [{ mal_id: 33, filler: true }],
+            });
+        }) as typeof globalThis.fetch;
+
+        const first = await fetchAnimeFillerEpisodes('tt0434665', 1);
+        assert.deepEqual(first, []);
+
+        const second = await fetchAnimeFillerEpisodes('tt0434665', 1);
+        assert.deepEqual(second, []);
+
+        const third = await fetchAnimeFillerEpisodes('tt0434665', 1);
+        assert.deepEqual(third, [33]);
+    });
+
+    it('recovers safely when localStorage contains corrupted JSON', async () => {
+        memoryStorage.setItem(FILLER_CACHE_STORAGE_KEY, '{corrupted-json');
+        globalThis.fetch = (async (input: string | URL | Request) => {
+            const url = String(input);
+            if (url === 'https://api.jikan.moe/v4/anime/1735/episodes?page=1') {
+                return jsonResponse({
+                    pagination: { last_visible_page: 1, has_next_page: false },
+                    data: [{ mal_id: 57, filler: true }],
+                });
+            }
+            return jsonResponse({}, 404);
+        }) as typeof globalThis.fetch;
+
+        const result = await fetchAnimeFillerEpisodes('mal:1735', 1);
+        assert.deepEqual(result, [57]);
+    });
+});

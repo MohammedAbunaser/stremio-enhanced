@@ -28,6 +28,7 @@ export type NuvioSettings = {
     suppressSubtitlesLoadedToast: boolean;
     skipSegments: SkipSegmentsSettings;
     enableNextEpisodePreload: boolean;
+    showAnimeFillerBadges: boolean;
     subtitleStyle: SubtitleStyleSettings;
 };
 
@@ -47,6 +48,7 @@ export const DEFAULT_SETTINGS: NuvioSettings = {
         postCredits: true,
     },
     enableNextEpisodePreload: true,
+    showAnimeFillerBadges: true,
     subtitleStyle: {
         fontFamily: 'Cairo, "Segoe UI", sans-serif',
         fontSize: 100,

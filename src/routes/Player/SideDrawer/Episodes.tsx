@@ -11,15 +11,17 @@ import useSeasons from 'stremio/common/useSeasons';
 import { formatDate } from 'stremio/common/format';
 import SeasonPicker from 'stremio/components/SeasonPicker';
 import VideoRow from 'stremio/components/Video';
+import { useAnimeFillers } from 'stremio/enhancements/animeFiller/useAnimeFillers';
 import styles from './SideDrawer.less';
 
 type Props = {
+    imdbId?: string,
     videos: Video[],
     season: number,
     selected: string | undefined,
 };
 
-const Episodes = ({ videos: allVideos, season: initialSeason, selected }: Props) => {
+const Episodes = ({ imdbId, videos: allVideos, season: initialSeason, selected }: Props) => {
     const { i18n } = useTranslation();
     const core = useCore();
     const profile = useProfile();
@@ -29,6 +31,10 @@ const Episodes = ({ videos: allVideos, season: initialSeason, selected }: Props)
     const listRef = useRef<HTMLDivElement>(null);
 
     const { selectedSeason, videos, options } = useSeasons(allVideos, season, null);
+    const fillerEpisodes = useAnimeFillers({
+        imdbId,
+        season: selectedSeason,
+    });
     const seasonWatched = useMemo(() => videos.every((video) => video.watched), [videos]);
 
     const onSeasonSelect = useCallback((season: number) => {
@@ -84,6 +90,7 @@ const Episodes = ({ videos: allVideos, season: initialSeason, selected }: Props)
                             openEpisode={openEpisode}
                             selected={video.id === selected}
                             seasonWatched={seasonWatched}
+                            isFiller={typeof video.episode === 'number' && fillerEpisodes.has(video.episode)}
                             onMarkVideoWatched={onMarkVideoWatched}
                             onMarkSeasonWatched={onMarkSeasonWatched}
                         />

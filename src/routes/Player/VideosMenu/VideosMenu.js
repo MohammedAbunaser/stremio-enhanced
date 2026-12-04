@@ -5,10 +5,15 @@ const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { useCore } = require('stremio/core');
 const { Video } = require('stremio/components');
+const { useAnimeFillers } = require('stremio/enhancements/animeFiller/useAnimeFillers');
 const styles = require('./styles');
 
 const VideosMenu = ({ className, metaItem, seriesInfo }) => {
     const core = useCore();
+    const fillerEpisodes = useAnimeFillers({
+        imdbId: metaItem && metaItem.id,
+        season: seriesInfo && typeof seriesInfo.season === 'number' ? seriesInfo.season : undefined,
+    });
 
     const onMouseDown = React.useCallback((event) => {
         event.nativeEvent.videosMenuClosePrevented = true;
@@ -47,6 +52,7 @@ const VideosMenu = ({ className, metaItem, seriesInfo }) => {
                         progress={video.progress}
                         deepLinks={video.deepLinks}
                         scheduled={video.scheduled}
+                        isFiller={typeof video.episode === 'number' && fillerEpisodes.has(video.episode)}
                         onMarkVideoAsWatched={onMarkVideoAsWatched}
                     />
                 ))

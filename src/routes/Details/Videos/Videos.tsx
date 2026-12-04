@@ -15,6 +15,7 @@ import SeasonPicker from 'stremio/components/SeasonPicker';
 import VideoRow from 'stremio/components/Video';
 import useScrollMemory from './useScrollMemory';
 import useSeasons from 'stremio/common/useSeasons';
+import { useAnimeFillers } from 'stremio/enhancements/animeFiller/useAnimeFillers';
 import type { ScrollMemory } from './useScrollMemory';
 import styles from './Videos.less';
 
@@ -82,6 +83,11 @@ const Videos = ({
     const seasonWatched = useMemo(() => videos.every((video) => video.watched), [videos]);
 
     const ready = metaItem !== null && !error && videos.length > 0;
+    const fillerEpisodes = useAnimeFillers({
+        imdbId: metaItem?.id,
+        season: selectedSeason,
+        enabled: ready && !hidden,
+    });
     const onSelectVideo = useScrollMemory(listRef, scrollMemoryRef, `${metaItem?.id}:${selectedSeason}`, ready && !hidden);
 
     const showNotifications = metaItem !== null && metaItem.inLibrary && libraryItem !== null && metaItem.videos.length > 0;
@@ -143,6 +149,7 @@ const Videos = ({
                             openEpisode={openEpisode}
                             selected={video.id === libraryItem?.state.video_id}
                             seasonWatched={seasonWatched}
+                            isFiller={typeof video.episode === 'number' && fillerEpisodes.has(video.episode)}
                             minutesLeft={getMinutesLeft(libraryItem, video.id)}
                             onSelect={onSelectVideo}
                             onMarkVideoWatched={onMarkVideoWatched}

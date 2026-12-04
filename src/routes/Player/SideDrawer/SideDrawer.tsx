@@ -52,7 +52,7 @@ const SideDrawer = memo(forwardRef<HTMLDivElement, Props>(({ seriesInfo, classNa
                         />
                         {
                             seriesInfo !== null ?
-                                <Episodes videos={metaItem.videos} season={seriesInfo.season} selected={selected} />
+                                <Episodes imdbId={metaItem.id} videos={metaItem.videos} season={seriesInfo.season} selected={selected} />
                                 :
                                 null
                         }

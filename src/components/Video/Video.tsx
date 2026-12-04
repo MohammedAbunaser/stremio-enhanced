@@ -22,6 +22,7 @@ type Props = {
     openEpisode: (href: string) => void,
     selected: boolean,
     seasonWatched: boolean,
+    isFiller?: boolean,
     minutesLeft?: number | null,
     onSelect?: () => void,
     onMarkVideoWatched: (video: Pick<Video, 'id' | 'released'>, watched: boolean) => void,
@@ -38,7 +39,7 @@ const renderThumbnailFallback = () => (
     </div>
 );
 
-const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seasonWatched, minutesLeft = null, onSelect, onMarkVideoWatched, onMarkSeasonWatched }: Props) => {
+const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seasonWatched, isFiller = false, minutesLeft = null, onSelect, onMarkVideoWatched, onMarkSeasonWatched }: Props) => {
     const { t } = useTranslation();
     const { open, closeMenu, labelProps, menuProps } = useRowMenu();
     const rowRef = useRef<HTMLDivElement>(null);
@@ -142,11 +143,17 @@ const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seas
                             :
                             null
                     }
+                    {
+                        isFiller ?
+                            <span className={styles['filler-badge']}>{t('FILLER', { defaultValue: 'Filler' })}</span>
+                            :
+                            null
+                    }
                 </div>
             </div>
             {children}
         </Button>
-    ), [selected, watched, title, thumbnail, blurThumbnail, hasProgress, progress, episode, id, releasedLabel, scheduled, minutesLeft, upcoming, t]);
+    ), [selected, watched, title, thumbnail, blurThumbnail, hasProgress, progress, episode, id, releasedLabel, scheduled, minutesLeft, upcoming, isFiller, t]);
 
     const renderMenu = useCallback(() => (
         <div className={styles['menu']} {...menuProps}>
