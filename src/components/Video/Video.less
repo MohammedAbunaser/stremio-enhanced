@@ -143,18 +143,33 @@
                     text-transform: uppercase;
                 }
 
-                .filler-badge {
+                .filler-badge,
+                .mixed-badge,
+                .recap-badge {
                     display: inline-flex;
                     align-items: center;
                     padding: 0.14rem 0.52rem;
                     border-radius: 999px;
-                    background: rgba(239, 68, 68, 0.9);
-                    color: #ffffff;
                     font-size: 0.7rem;
                     font-weight: 700;
                     letter-spacing: 0.03em;
                     line-height: 1.2;
                     flex-shrink: 0;
+                }
+
+                .filler-badge {
+                    background: rgba(239, 68, 68, 0.92);
+                    color: #ffffff;
+                }
+
+                .mixed-badge {
+                    background: rgba(245, 158, 11, 0.9);
+                    color: #0b0b12;
+                }
+
+                .recap-badge {
+                    background: rgba(56, 189, 248, 0.9);
+                    color: #0b0b12;
                 }
             }
         }

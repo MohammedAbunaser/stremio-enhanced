@@ -9,9 +9,19 @@ const LANGUAGE_ALIASES: Record<string, string> = {
     ar: 'ara',
     ara: 'ara',
     arb: 'ara',
+    arz: 'ara',
+    ary: 'ara',
+    apc: 'ara',
+    ars: 'ara',
+    aeb: 'ara',
+    ajp: 'ara',
+    afb: 'ara',
+    apd: 'ara',
     arabic: 'ara',
     'عربي': 'ara',
+    'عربى': 'ara',
     'العربية': 'ara',
+    'العربيه': 'ara',
     fr: 'fre',
     fre: 'fre',
     fra: 'fre',
@@ -28,7 +38,7 @@ const LANGUAGE_ALIASES: Record<string, string> = {
     japanese: 'jpn',
 };
 
-const GENERIC_LANGUAGE_CODES = new Set(['und', 'unknown', 'none']);
+const GENERIC_LANGUAGE_CODES = new Set(['und', 'undetermined', 'unknown', 'none', 'mul', 'mis', 'zxx', 'auto']);
 
 const canonicalizeLanguage = (raw?: string | null): string | null => {
     if (typeof raw !== 'string') {
@@ -44,7 +54,7 @@ const canonicalizeLanguage = (raw?: string | null): string | null => {
         return LANGUAGE_ALIASES[cleaned];
     }
 
-    const base = cleaned.split(/[-_]/)[0];
+    const base = cleaned.split(/[-_.\s/()[\]]+/).find((part) => part.length > 0);
     if (!base || GENERIC_LANGUAGE_CODES.has(base)) {
         return null;
     }
@@ -61,11 +71,18 @@ const inferLanguageFromLabel = (label?: string | null): string | null => {
         return null;
     }
 
-    if (/english/i.test(label)) {
+    if (
+        /english/i.test(label) ||
+        /(?:^|[\s._\-[(/])(?:eng|en[-_](?:us|gb|au|ca)|en)(?:$|[\s._\-\])/])/i.test(label)
+    ) {
         return 'eng';
     }
 
-    if (/arabic/i.test(label) || /العربية|عربي/.test(label)) {
+    if (
+        /arabic/i.test(label) ||
+        /العربية|العربيه|عربي|عربى|[\u0600-\u06FF]/.test(label) ||
+        /(?:^|[\s._\-[(/])(?:ara|arb|ar[-_](?:sa|eg|ae|lb|sy|iq|ma|dz|tn)|ar)(?:$|[\s._\-\])/])/i.test(label)
+    ) {
         return 'ara';
     }
 

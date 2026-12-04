@@ -4,6 +4,7 @@ import {
     FILLER_CACHE_STORAGE_KEY,
     fetchAnimeFillerEpisodes,
 } from '../../src/enhancements/animeFiller/fetchAnimeFillers.ts';
+import { parseEpisodeTags } from '../../src/enhancements/animeFiller/parseEpisodeTags.ts';
 
 function createMemoryStorage() {
     const store = new Map<string, string>();
@@ -208,5 +209,49 @@ describe('enhancements/animeFiller', () => {
 
         const result = await fetchAnimeFillerEpisodes('mal:1735', 1);
         assert.deepEqual(result, [57]);
+    });
+
+    it('parses AIOMetadata [Filler], [Mixed], [Mixed Canon/Filler], and [Recap] tags and strips them cleanly', () => {
+        assert.deepEqual(parseEpisodeTags('[Filler] Special Training'), {
+            cleanTitle: 'Special Training',
+            isFiller: true,
+            isMixed: false,
+            isRecap: false,
+        });
+
+        assert.deepEqual(parseEpisodeTags('[mixed canon/filler] Chunin Exam Preliminaries'), {
+            cleanTitle: 'Chunin Exam Preliminaries',
+            isFiller: false,
+            isMixed: true,
+            isRecap: false,
+        });
+
+        assert.deepEqual(parseEpisodeTags('The Journey So Far [Recap]'), {
+            cleanTitle: 'The Journey So Far',
+            isFiller: false,
+            isMixed: false,
+            isRecap: true,
+        });
+
+        assert.deepEqual(parseEpisodeTags('Part One [MIXED] - Showdown [RECAP]'), {
+            cleanTitle: 'Part One - Showdown',
+            isFiller: false,
+            isMixed: true,
+            isRecap: true,
+        });
+
+        assert.deepEqual(parseEpisodeTags('[Part 1] Regular Episode [Filler]'), {
+            cleanTitle: '[Part 1] Regular Episode',
+            isFiller: true,
+            isMixed: false,
+            isRecap: false,
+        });
+
+        assert.deepEqual(parseEpisodeTags(null), {
+            cleanTitle: '',
+            isFiller: false,
+            isMixed: false,
+            isRecap: false,
+        });
     });
 });

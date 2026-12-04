@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import React, { memo, useCallback, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import classNames from 'classnames';
 import Icon from '@stremio/stremio-icons/react';
@@ -8,6 +8,7 @@ import { getInterfaceRect } from 'stremio/common/interfaceScale';
 import getScrollParent from 'stremio/common/getScrollParent';
 import useRowMenu from 'stremio/common/useRowMenu';
 import { hidesSpoiler } from 'stremio/common/format';
+import { parseEpisodeTags } from 'stremio/enhancements/animeFiller/parseEpisodeTags';
 import Button from 'stremio/components/Button';
 import Image from 'stremio/components/Image';
 import Popup from 'stremio/components/Popup';
@@ -45,6 +46,13 @@ const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seas
     const rowRef = useRef<HTMLDivElement>(null);
 
     const { id, title, thumbnail, season, episode, released, upcoming, watched, progress, scheduled, deepLinks } = video;
+    const { cleanTitle, isFiller: hasFillerTag, isMixed, isRecap } = useMemo(
+        () => parseEpisodeTags(title),
+        [title]
+    );
+    const showFiller = isFiller || hasFillerTag;
+    const displayTitle = cleanTitle.length > 0 ? cleanTitle : id;
+    const buttonTitle = cleanTitle.length > 0 ? cleanTitle : title;
     const hasProgress = typeof progress === 'number' && progress > 0;
     const blurThumbnail = hidesSpoiler(video, hideSpoilers);
     const shouldScroll = selected && (!watched || hasProgress);
@@ -94,7 +102,7 @@ const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seas
             {...props}
             ref={ref}
             className={classNames(className, styles['video'], { [styles['selected']]: selected, [styles['watched']]: watched })}
-            title={title}
+            title={buttonTitle}
         >
             <div className={styles['thumbnail']}>
                 <Image
@@ -119,7 +127,7 @@ const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seas
             <div className={styles['info']}>
                 <div className={styles['title']}>
                     {typeof episode === 'number' ? `${episode}. ` : null}
-                    {title.length > 0 ? title : id}
+                    {displayTitle}
                 </div>
                 <div className={styles['meta']}>
                     {
@@ -144,8 +152,20 @@ const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seas
                             null
                     }
                     {
-                        isFiller ?
+                        showFiller ?
                             <span className={styles['filler-badge']}>{t('FILLER', { defaultValue: 'Filler' })}</span>
+                            :
+                            null
+                    }
+                    {
+                        isMixed ?
+                            <span className={styles['mixed-badge']}>{t('MIXED', { defaultValue: 'Mixed' })}</span>
+                            :
+                            null
+                    }
+                    {
+                        isRecap ?
+                            <span className={styles['recap-badge']}>{t('RECAP', { defaultValue: 'Recap' })}</span>
                             :
                             null
                     }
@@ -153,7 +173,7 @@ const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seas
             </div>
             {children}
         </Button>
-    ), [selected, watched, title, thumbnail, blurThumbnail, hasProgress, progress, episode, id, releasedLabel, scheduled, minutesLeft, upcoming, isFiller, t]);
+    ), [selected, watched, buttonTitle, displayTitle, thumbnail, blurThumbnail, hasProgress, progress, episode, releasedLabel, scheduled, minutesLeft, upcoming, showFiller, isMixed, isRecap, t]);
 
     const renderMenu = useCallback(() => (
         <div className={styles['menu']} {...menuProps}>

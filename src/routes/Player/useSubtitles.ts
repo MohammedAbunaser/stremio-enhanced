@@ -15,17 +15,62 @@ import {
     SUBTITLES_DELAY_STEP_MS,
 } from './subtitleDelay';
 
+const ASS_URL_RE = /\.(ass|ssa)(?:$|[?#])/i;
+const ASS_LABEL_RE = /(?:^|[^a-z0-9])(?:ass|ssa)(?:$|[^a-z0-9])/i;
+const ARABIC_LABEL_RE = /arabic|العربية|العربيه|عربي|عربى|[\u0600-\u06FF]/i;
+
 const isArabicLanguage = (language?: string | null): boolean => {
     if (!language) {
         return false;
     }
 
     const value = language.trim().toLowerCase();
-    if (value === 'ar' || value === 'ara' || value.startsWith('ar-')) {
+    if (
+        value === 'ar' ||
+        value === 'ara' ||
+        value === 'arb' ||
+        value === 'arabic' ||
+        value === 'عربي' ||
+        value === 'عربى' ||
+        value === 'العربية' ||
+        value === 'العربيه' ||
+        value.startsWith('ar-') ||
+        value.startsWith('ar_')
+    ) {
         return true;
     }
 
     return normalizeLanguage(language) === 'ara';
+};
+
+const isArabicTrack = (track: SubtitleTrack): boolean => {
+    if (isArabicLanguage(track.lang)) {
+        return true;
+    }
+
+    const lang = typeof track.lang === 'string' ? track.lang.trim().toLowerCase() : '';
+    const isGenericLang = !lang || lang === 'und' || lang === 'unknown' || lang === 'none' || lang === 'undetermined';
+    return isGenericLang && typeof track.label === 'string' && ARABIC_LABEL_RE.test(track.label);
+};
+
+const detectAssExtension = (track: SubtitleTrack): 'ass' | 'ssa' | null => {
+    if (typeof track.url === 'string') {
+        const match = ASS_URL_RE.exec(track.url);
+        if (match) {
+            return match[1].toLowerCase() === 'ssa' ? 'ssa' : 'ass';
+        }
+    }
+    return null;
+};
+
+const isAssTrack = (track: SubtitleTrack): boolean => {
+    if (track.ass === true) {
+        return true;
+    }
+    if (detectAssExtension(track) !== null) {
+        return true;
+    }
+    return typeof track.label === 'string' && ASS_LABEL_RE.test(track.label);
 };
 
 const getLocalHelperBaseUrl = (helperUrl?: string | null): string | null => {
@@ -50,8 +95,8 @@ const getLocalHelperBaseUrl = (helperUrl?: string | null): string | null => {
     return null;
 };
 
-const proxyArabicSubtitleUrl = (track: SubtitleTrack, helperBaseUrl: string | null): SubtitleTrack => {
-    if (!helperBaseUrl || !track.url || !isArabicLanguage(track.lang)) {
+const proxySubtitleUrl = (track: SubtitleTrack, helperBaseUrl: string | null): SubtitleTrack => {
+    if (!helperBaseUrl || !track.url || (!isArabicTrack(track) && !isAssTrack(track))) {
         return track;
     }
     if (!/^https?:\/\//i.test(track.url)) {
@@ -69,8 +114,10 @@ const proxyArabicSubtitleUrl = (track: SubtitleTrack, helperBaseUrl: string | nu
         return track;
     }
 
+    const assExt = detectAssExtension(track);
     return {
         ...track,
+        ...(assExt ? { ass: true, format: track.format ?? assExt } : {}),
         url: `${helperBaseUrl}/sub-utf8?url=${encodeURIComponent(track.url)}`,
     };
 };
@@ -287,7 +334,7 @@ const useSubtitles = ({
 
     const externalSubtitles = useMemo(() => {
         const helperBaseUrl = getLocalHelperBaseUrl(autoSyncHelperUrl);
-        return withFallbackLabels(player.subtitles).map((track) => proxyArabicSubtitleUrl(track, helperBaseUrl));
+        return withFallbackLabels(player.subtitles).map((track) => proxySubtitleUrl(track, helperBaseUrl));
     }, [autoSyncHelperUrl, player.subtitles]);
     const prevSubtitleStyleRef = useRef<SubtitleStyleSettings | null>(null);
     const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);

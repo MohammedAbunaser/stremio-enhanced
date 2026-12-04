@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { normalizeAssSubtitle, pickTextSubtitleStream } from './assNormalize.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.resolve(__dirname, '..', 'build');
@@ -14,8 +15,10 @@ const STREMIO_SERVER_PORT = 11470;
 const MAX_SYNC_BODY_BYTES = 64 * 1024;
 const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
 const SUBTITLE_FETCH_TIMEOUT_MS = 5_000;
+const FFPROBE_TIMEOUT_MS = 6_000;
 const FFMPEG_TIMEOUT_MS = 10_000;
 const BUNDLED_STREMIO_FFMPEG = 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffmpeg.exe';
+const BUNDLED_STREMIO_FFPROBE = 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffprobe.exe';
 
 const MIN_CUES = 5;
 const MAX_OFFSET_MS = 60_000;
@@ -101,6 +104,22 @@ const resolveFfmpegPath = () => {
         return localAppDataFfmpeg;
     }
     return 'ffmpeg';
+};
+
+const resolveFfprobePath = () => {
+    if (process.env.FFPROBE_PATH && fs.existsSync(process.env.FFPROBE_PATH)) {
+        return process.env.FFPROBE_PATH;
+    }
+    if (fs.existsSync(BUNDLED_STREMIO_FFPROBE)) {
+        return BUNDLED_STREMIO_FFPROBE;
+    }
+    const localAppDataFfprobe = process.env.LOCALAPPDATA
+        ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Stremio', 'ffprobe.exe')
+        : '';
+    if (localAppDataFfprobe && fs.existsSync(localAppDataFfprobe)) {
+        return localAppDataFfprobe;
+    }
+    return 'ffprobe';
 };
 
 const parseTimestampMs = (hoursPart, minutesPart, secondsPart, millisPart) => {
@@ -458,18 +477,17 @@ const fetchSubtitleText = async (subtitleUrl) => {
 };
 
 const FFMPEG_PATH = resolveFfmpegPath();
+const FFPROBE_PATH = resolveFfprobePath();
 
-const extractEmbeddedSrt = (streamUrl) => new Promise((resolve, reject) => {
+const probeTextSubtitleMap = (streamUrl) => new Promise((resolve, reject) => {
     const args = [
-        '-nostdin',
         '-v', 'error',
-        '-t', '600',
-        '-i', streamUrl,
-        '-map', '0:s:0',
-        '-f', 'srt',
-        'pipe:1',
+        '-select_streams', 's',
+        '-show_entries', 'stream=index,codec_name:stream_tags=language',
+        '-of', 'json',
+        streamUrl,
     ];
-    const child = spawn(FFMPEG_PATH, args, {
+    const child = spawn(FFPROBE_PATH, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
     });
@@ -477,8 +495,16 @@ const extractEmbeddedSrt = (streamUrl) => new Promise((resolve, reject) => {
     const stdoutChunks = [];
     let stdoutBytes = 0;
     let stderrText = '';
-    let timedOut = false;
     let settled = false;
+
+    const finishResolve = (value) => {
+        if (settled) {
+            return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+    };
 
     const finishReject = (err) => {
         if (settled) {
@@ -489,29 +515,14 @@ const extractEmbeddedSrt = (streamUrl) => new Promise((resolve, reject) => {
         reject(err);
     };
 
-    const finishResolve = (text) => {
-        if (settled) {
-            return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        resolve(text);
-    };
-
     const timer = setTimeout(() => {
-        timedOut = true;
         try {
             child.kill();
         } catch {
             // Ignore kill errors if process already exited.
         }
-        const partial = Buffer.concat(stdoutChunks).toString('utf8');
-        if (parseSubtitleCues(partial).length >= MIN_CUES) {
-            finishResolve(partial);
-        } else {
-            finishReject(new Error('ffmpeg subtitle extraction timed out'));
-        }
-    }, FFMPEG_TIMEOUT_MS);
+        finishReject(new Error('ffprobe subtitle probe timed out'));
+    }, FFPROBE_TIMEOUT_MS);
 
     child.stdout.on('data', (chunk) => {
         if (stdoutBytes >= MAX_SUBTITLE_BYTES) {
@@ -530,6 +541,10 @@ const extractEmbeddedSrt = (streamUrl) => new Promise((resolve, reject) => {
     });
 
     child.on('error', (err) => {
+        if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) {
+            finishResolve('0:s:0');
+            return;
+        }
         finishReject(err);
     });
 
@@ -537,18 +552,129 @@ const extractEmbeddedSrt = (streamUrl) => new Promise((resolve, reject) => {
         if (settled) {
             return;
         }
-        const output = Buffer.concat(stdoutChunks).toString('utf8');
-        if (code === 0 || (timedOut && parseSubtitleCues(output).length >= MIN_CUES)) {
-            finishResolve(output);
-        } else {
-            const err = new Error(stderrText.trim() || `ffmpeg exited with code ${code}`);
+        if (code !== 0) {
+            const err = new Error(stderrText.trim() || `ffprobe exited with code ${code}`);
             if (NO_EMBEDDED_SUBTITLES_RE.test(stderrText)) {
                 err.code = 'NO_EMBEDDED_SUBTITLES';
             }
             finishReject(err);
+            return;
         }
+
+        let parsed;
+        try {
+            const rawJson = Buffer.concat(stdoutChunks).toString('utf8');
+            parsed = rawJson ? JSON.parse(rawJson) : {};
+        } catch {
+            finishReject(new Error('Invalid ffprobe JSON output'));
+            return;
+        }
+
+        const chosenStream = pickTextSubtitleStream(parsed?.streams);
+        if (!chosenStream) {
+            const err = new Error('Stream contains no text-based subtitle tracks');
+            err.code = 'NO_EMBEDDED_SUBTITLES';
+            finishReject(err);
+            return;
+        }
+
+        finishResolve(`0:${chosenStream.index}`);
     });
 });
+
+const extractEmbeddedSrt = async (streamUrl) => {
+    const mapSpec = await probeTextSubtitleMap(streamUrl);
+    return new Promise((resolve, reject) => {
+        const args = [
+            '-nostdin',
+            '-v', 'error',
+            '-t', '600',
+            '-i', streamUrl,
+            '-map', mapSpec,
+            '-f', 'srt',
+            'pipe:1',
+        ];
+        const child = spawn(FFMPEG_PATH, args, {
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+        });
+
+        const stdoutChunks = [];
+        let stdoutBytes = 0;
+        let stderrText = '';
+        let timedOut = false;
+        let settled = false;
+
+        const finishReject = (err) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+        };
+
+        const finishResolve = (text) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            resolve(text);
+        };
+
+        const timer = setTimeout(() => {
+            timedOut = true;
+            try {
+                child.kill();
+            } catch {
+                // Ignore kill errors if process already exited.
+            }
+            const partial = Buffer.concat(stdoutChunks).toString('utf8');
+            if (parseSubtitleCues(partial).length >= MIN_CUES) {
+                finishResolve(partial);
+            } else {
+                finishReject(new Error('ffmpeg subtitle extraction timed out'));
+            }
+        }, FFMPEG_TIMEOUT_MS);
+
+        child.stdout.on('data', (chunk) => {
+            if (stdoutBytes >= MAX_SUBTITLE_BYTES) {
+                return;
+            }
+            const remaining = MAX_SUBTITLE_BYTES - stdoutBytes;
+            const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+            stdoutChunks.push(slice);
+            stdoutBytes += slice.length;
+        });
+
+        child.stderr.on('data', (chunk) => {
+            if (stderrText.length < 16384) {
+                stderrText += chunk.toString('utf8');
+            }
+        });
+
+        child.on('error', (err) => {
+            finishReject(err);
+        });
+
+        child.on('close', (code) => {
+            if (settled) {
+                return;
+            }
+            const output = Buffer.concat(stdoutChunks).toString('utf8');
+            if (code === 0 || (timedOut && parseSubtitleCues(output).length >= MIN_CUES)) {
+                finishResolve(output);
+            } else {
+                const err = new Error(stderrText.trim() || `ffmpeg exited with code ${code}`);
+                if (NO_EMBEDDED_SUBTITLES_RE.test(stderrText)) {
+                    err.code = 'NO_EMBEDDED_SUBTITLES';
+                }
+                finishReject(err);
+            }
+        });
+    });
+};
 
 const webServer = http.createServer((req, res) => {
     const reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
@@ -611,7 +737,8 @@ const proxyServer = http.createServer(async (req, res) => {
 
         try {
             const rawBytes = await fetchSubtitleBytes(targetUrl);
-            const cleanText = decodeSubtitleBytes(rawBytes);
+            const decodedText = decodeSubtitleBytes(rawBytes);
+            const cleanText = normalizeAssSubtitle(decodedText);
             const body = Buffer.from(`\uFEFF${cleanText}`, 'utf8');
             res.writeHead(200, {
                 ...getProxyCorsHeaders(req),

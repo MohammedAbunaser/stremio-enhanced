@@ -11,6 +11,7 @@ type SubtitleTrack = {
     local?: boolean,
     exclusive?: boolean,
     ass?: boolean,
+    format?: string,
     buffer?: ArrayBuffer,
 };
 

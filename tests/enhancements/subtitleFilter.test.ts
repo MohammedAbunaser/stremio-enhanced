@@ -95,12 +95,19 @@ describe('enhancements/subtitleFilter', () => {
             { id: '4', lang: '', label: 'الترجمة العربية' },
             { id: '5', lang: 'und', label: 'Spanish (SDH)' },
             { id: '6', lang: 'fre', label: 'French (with English notes)' },
+            { id: '7', lang: 'ar-eg', label: 'Egyptian Arabic' },
+            { id: '8', lang: 'en-gb', label: 'UK English' },
+            { id: '9', lang: 'undetermined', label: 'English' },
+            { id: '10', lang: 'und', label: '[AR] Subtitles' },
+            { id: '11', lang: 'und', label: '[EN] Subtitles' },
+            { id: '12', lang: 'English (US)', label: 'English (US)' },
+            { id: '13', lang: 'und', label: 'The Green Knight' },
         ];
 
         const filtered = filterSubtitles(tracks);
         assert.deepEqual(
             filtered.map((t) => t.id),
-            ['1', '2', '3', '4']
+            ['1', '2', '3', '4', '7', '8', '9', '10', '11', '12']
         );
     });
 
