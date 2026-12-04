@@ -21,10 +21,11 @@
 
     &:global(.hovered), &:focus-within, &:global(.active), &:global(.selected) {
         outline-style: none;
-        transition: background-color 100ms ease-out;
 
         .poster-container {
-            box-shadow: 0 0 0 0.2rem var(--foreground-color-primary);
+            transform: translateY(-4px) scale(1.025);
+            border-color: rgba(168, 85, 247, 0.45);
+            box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(168, 85, 247, 0.35);
 
             .dismiss-icon-layer {
                 opacity: 1;
@@ -32,18 +33,32 @@
             }
 
             .poster-image-layer {
-                transform: scale(1.05);
+                transform: scale(1.035);
+
+                .poster-image {
+                    opacity: 1;
+                }
             }
 
             .play-icon-layer {
+                transform: scale(1.06);
+
                 .play-icon-outer {
                     color: transparent;
+                    box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.55) inset;
                 }
 
                 .play-icon-background {
-                    background-color: var(--action-background-color);
+                    background-color: rgba(20, 18, 34, 0.82);
+                    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(124, 58, 237, 0.35);
                     opacity: 1;
                 }
+            }
+        }
+
+        .title-bar-container {
+            .title-label {
+                color: #ffffff;
             }
         }
 
@@ -58,6 +73,12 @@
 
         &:focus {
             outline-style: none;
+        }
+
+        &:focus-visible {
+            .poster-container {
+                box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(168, 85, 247, 0.85);
+            }
         }
 
         @media (pointer: coarse) {
@@ -89,7 +110,7 @@
         scale: none;
 
         .poster-container {
-            scale: 0.95;
+            scale: 0.965;
         }
     }
 
@@ -97,8 +118,10 @@
         position: relative;
         z-index: 0;
         background-color: var(--surface-background-color);
-        border-radius: var(--border-radius);
-        transition: scale 100ms ease-out;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(168, 85, 247, 0);
+        transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), scale 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
 
         &:global(.poster-change-cursor) {
             .poster-image-layer {
@@ -111,25 +134,29 @@
         .dismiss-icon-layer {
             z-index: -2;
             position: absolute;
-            top: 0.5rem;
-            left: 0.5rem;
+            top: 0.625rem;
+            left: 0.625rem;
             display: flex;
             align-items: center;
             justify-content: center;
-            height: 1.5rem;
-            width: 1.5rem;
-            border-radius: 100%;
+            height: 1.75rem;
+            width: 1.75rem;
+            border-radius: 999px;
             opacity: 0;
             pointer-events: none;
-            transition: opacity 0.1s ease-in;
+            transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+
+            &:hover {
+                transform: scale(1.08);
+            }
 
             .dismiss-icon {
                 z-index: 1;
                 position: relative;
-                height: 1.25rem;
-                width: 1.25rem;
-                color: var(--foreground-color-primary);
-                opacity: 0.8;
+                height: 1.1rem;
+                width: 1.1rem;
+                color: rgba(255, 255, 255, 0.92);
+                opacity: 0.9;
             }
 
             .dismiss-icon-backdrop {
@@ -139,8 +166,11 @@
                 bottom: 0;
                 left: 0;
                 right: 0;
-                background-color: var(--background-color-primary);
-                opacity: 0.6;
+                border-radius: 999px;
+                background-color: rgba(14, 14, 22, 0.72);
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                border: 1px solid rgba(255, 255, 255, 0.12);
             }
         }
 
@@ -162,7 +192,7 @@
             flex-direction: row;
             align-items: center;
             justify-content: center;
-            transition: transform 0.1s ease-out;
+            transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
 
             .poster-image {
                 flex: none;
@@ -170,8 +200,9 @@
                 height: 100%;
                 object-position: center;
                 object-fit: cover;
-                opacity: 0.9;
+                opacity: 0.94;
                 overflow-clip-margin: unset;
+                transition: opacity 200ms ease;
             }
 
             .placeholder-icon {
@@ -218,14 +249,16 @@
             justify-content: center;
             height: @play-icon-size;
             width: @play-icon-size;
-            transition: transform 0.1s ease-out;
+            border-radius: 999px;
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 
             .play-icon {
                 z-index: 2;
                 position: relative;
-                height: 2.25rem;
-                width: 2.25rem;
-                color: var(--action-foreground-color);
+                height: 2rem;
+                width: 2rem;
+                color: rgba(255, 255, 255, 0.95);
+                filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
             }
 
             .play-icon-outer {
@@ -235,10 +268,10 @@
                 bottom: 0;
                 left: 0;
                 right: 0;
-                color: var(--action-foreground-color);
-                box-shadow: 0 0 0 0.15rem currentColor inset;
-                border-radius: 100%;
-                transition: color 0.1s ease-in;
+                color: rgba(255, 255, 255, 0.25);
+                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset;
+                border-radius: 999px;
+                transition: box-shadow 200ms ease, color 200ms ease;
             }
 
             .play-icon-background {
@@ -248,41 +281,52 @@
                 bottom: 0;
                 left: 0;
                 right: 0;
-                background-color: var(--background-color-primary);
-                border-radius: 100%;
-                opacity: 0.4;
-                transition: all 0.1s ease-in;
+                background-color: rgba(16, 16, 24, 0.56);
+                backdrop-filter: blur(12px) saturate(140%);
+                -webkit-backdrop-filter: blur(12px) saturate(140%);
+                border-radius: 999px;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+                opacity: 0.85;
+                transition: background-color 200ms ease, opacity 200ms ease, box-shadow 200ms ease;
             }
 
             &:hover {
-                transform: scale(1.1);
+                transform: scale(1.12);
+            }
+
+            &:active {
+                transform: scale(0.96);
             }
         }
 
         .progress-bar-layer {
             z-index: -1;
             position: absolute;
-            bottom: 1rem;
-            left: 1rem;
-            right: 1rem;
-            height: 0.45rem;
-            border-radius: 0.45rem;
-            overflow: hidden;
+            bottom: 0.85rem;
+            left: 0.85rem;
+            right: 0.85rem;
+            height: 0.4rem;
+            border-radius: 999px;
+            overflow: visible;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 
             .progress-bar {
+                z-index: 1;
                 position: relative;
                 height: 100%;
-                background-color: var(--foreground-color-primary);
+                border-radius: 999px;
+                background: linear-gradient(90deg, #7c3aed 0%, #a855f7 100%);
+                box-shadow: 0 0 10px rgba(168, 85, 247, 0.55);
             }
-            
+
             .progress-bar-background {
                 position: absolute;
                 top: 0;
                 left: 0;
                 width: 100%;
                 height: 100%;
-                background-color: var(--foreground-color-primary);
-                opacity: 0.3;
+                border-radius: 999px;
+                background-color: rgba(255, 255, 255, 0.2);
             }
         }
 
@@ -355,11 +399,14 @@
             flex: 1;
             padding-left: 1.5rem;
             font-weight: 600;
+            line-height: 1.3;
+            letter-spacing: -0.01em;
             text-align: center;
             color: var(--foreground-color-primary);
             display: -webkit-box;
             -webkit-line-clamp: 2;
             -webkit-box-orient: vertical;
+            transition: color 180ms ease;
 
             &:only-child {
                 padding: 0 0.5rem;
@@ -430,6 +477,54 @@
 
         .title-bar-container {
             margin-top: 0.5rem;
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .meta-item-container {
+        &:global(.hovered), &:focus-within, &:global(.active), &:global(.selected) {
+            .poster-container {
+                transform: none;
+
+                .poster-image-layer {
+                    transform: none;
+                }
+
+                .play-icon-layer {
+                    transform: none;
+                }
+            }
+        }
+
+        &:active:not(:global(.active)) {
+            .poster-container {
+                scale: none;
+            }
+        }
+
+        .poster-container {
+            transition: box-shadow 200ms ease, border-color 200ms ease;
+
+            .dismiss-icon-layer {
+                transition: opacity 180ms ease;
+
+                &:hover {
+                    transform: none;
+                }
+            }
+
+            .poster-image-layer {
+                transition: none;
+            }
+
+            .play-icon-layer {
+                transition: none;
+
+                &:hover, &:active {
+                    transform: none;
+                }
+            }
         }
     }
 }
