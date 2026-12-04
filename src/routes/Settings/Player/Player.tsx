@@ -21,6 +21,14 @@ type SkipSegmentSettingKey = keyof SkipSegmentsSettings;
 
 const ALLOWED_SUBTITLE_LANGUAGES = ['eng', 'en', 'ara', 'ar'];
 
+const PLAYER_ACCENT_SWATCHES: { hex: string, labelKey: string, defaultLabel: string }[] = [
+    { hex: '#ffffff', labelKey: 'NUVIO_ACCENT_WHITE', defaultLabel: 'White' },
+    { hex: '#a855f7', labelKey: 'NUVIO_ACCENT_VIOLET', defaultLabel: 'Violet' },
+    { hex: '#ef4444', labelKey: 'NUVIO_ACCENT_CRIMSON', defaultLabel: 'Crimson' },
+    { hex: '#06b6d4', labelKey: 'NUVIO_ACCENT_CYAN', defaultLabel: 'Cyan' },
+    { hex: '#f59e0b', labelKey: 'NUVIO_ACCENT_AMBER', defaultLabel: 'Amber' },
+];
+
 const NUVIO_TOGGLES: { rowId: string, key: BooleanNuvioSettingKey, labelKey: string, defaultLabel: string }[] = [
     {
         rowId: 'nuvioPreferOriginalAudio',
@@ -106,6 +114,10 @@ const Player = ({ profile }: Props) => {
     const toggleNuvioBoolean = useCallback((key: BooleanNuvioSettingKey) => {
         const current = getSettings();
         setSetting(key, !current[key]);
+    }, []);
+
+    const selectPlayerAccentColor = useCallback((hex: string) => {
+        setSetting('playerAccentColor', hex);
     }, []);
 
     const toggleSkipSegment = useCallback((key: SkipSegmentSettingKey) => {
@@ -214,6 +226,45 @@ const Player = ({ profile }: Props) => {
                         </Row>
                     );
                 })}
+                <Row
+                    rowId={'nuvioPlayerAccentColor'}
+                    label={t('NUVIO_PLAYER_ACCENT_COLOR', { defaultValue: 'Player Accent Color' })}
+                >
+                    <div
+                        role={'radiogroup'}
+                        aria-label={t('NUVIO_PLAYER_ACCENT_COLOR', { defaultValue: 'Player Accent Color' })}
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}
+                    >
+                        {PLAYER_ACCENT_SWATCHES.map(({ hex, labelKey, defaultLabel }) => {
+                            const swatchLabel = t(labelKey, { defaultValue: defaultLabel });
+                            const selected = nuvioSettings.playerAccentColor.toLowerCase() === hex.toLowerCase();
+                            return (
+                                <button
+                                    key={hex}
+                                    type={'button'}
+                                    role={'radio'}
+                                    aria-checked={selected}
+                                    aria-label={swatchLabel}
+                                    title={swatchLabel}
+                                    onClick={() => selectPlayerAccentColor(hex)}
+                                    style={{
+                                        width: '1.75rem',
+                                        height: '1.75rem',
+                                        borderRadius: '9999px',
+                                        backgroundColor: hex,
+                                        border: selected ? '2px solid #ffffff' : '2px solid rgba(255, 255, 255, 0.25)',
+                                        boxShadow: selected ? `0 0 0 2px rgba(0, 0, 0, 0.85), 0 0 0 4px ${hex}` : 'none',
+                                        cursor: 'pointer',
+                                        padding: 0,
+                                        outline: 'none',
+                                        transform: selected ? 'scale(1.12)' : 'scale(1)',
+                                        transition: 'transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease',
+                                    }}
+                                />
+                            );
+                        })}
+                    </div>
+                </Row>
             </Group>
             <Group title={t('NUVIO_SKIP_SEGMENTS', { defaultValue: 'Skip Segments' })}>
                 {SKIP_SEGMENT_TOGGLES.map(({ rowId, key, labelKey, defaultLabel }) => {

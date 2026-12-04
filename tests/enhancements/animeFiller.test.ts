@@ -161,18 +161,21 @@ describe('enhancements/animeFiller', () => {
         assert.deepEqual(parsed['tt0388629|1'].episodes, [54, 55]);
     });
 
-    it('fails silently on network errors and HTTP 429 without poisoning cache', async () => {
+    it('retries once on transient 429 or network error and succeeds without poisoning cache', async () => {
         let attempt = 0;
         globalThis.fetch = (async (input: string | URL | Request) => {
             const url = String(input);
             if (url.includes('arm.haglund.dev')) {
-                return jsonResponse([{ myanimelist: 269 }]);
+                return jsonResponse([
+                    { myanimelist: 9999, media: 'SPECIAL' },
+                    { myanimelist: 269, media: 'TV' },
+                ]);
             }
             attempt += 1;
-            if (attempt === 1) {
+            if (attempt <= 2) {
                 throw new Error('Network unreachable');
             }
-            if (attempt === 2) {
+            if (attempt === 3) {
                 return jsonResponse({ error: 'Rate limited' }, 429);
             }
             return jsonResponse({
@@ -181,14 +184,13 @@ describe('enhancements/animeFiller', () => {
             });
         }) as typeof globalThis.fetch;
 
+        // First call: attempt 1 throws, retry attempt 2 throws -> fails cleanly without caching []
         const first = await fetchAnimeFillerEpisodes('tt0434665', 1);
         assert.deepEqual(first, []);
 
+        // Second call: attempt 3 returns 429, retry attempt 4 returns 200 -> succeeds!
         const second = await fetchAnimeFillerEpisodes('tt0434665', 1);
-        assert.deepEqual(second, []);
-
-        const third = await fetchAnimeFillerEpisodes('tt0434665', 1);
-        assert.deepEqual(third, [33]);
+        assert.deepEqual(second, [33]);
     });
 
     it('recovers safely when localStorage contains corrupted JSON', async () => {

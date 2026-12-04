@@ -204,12 +204,14 @@ const findPostCreditStartSec = (
     durationSec?: number | null
 ): number | null => {
     let earliest: number | null = null;
+    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec);
 
     for (const seg of segments) {
         if (
             seg.type === 'postCredits' &&
             Number.isFinite(seg.start) &&
-            seg.start >= outroEndSec
+            seg.start >= outroEndSec + 5 &&
+            (!hasDuration || seg.start < durationSec - 5)
         ) {
             if (earliest === null || seg.start < earliest) {
                 earliest = seg.start;
@@ -218,16 +220,15 @@ const findPostCreditStartSec = (
     }
 
     if (Array.isArray(subtitleCues)) {
-        const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec);
         for (const cue of subtitleCues) {
             if (!cue || typeof cue.startMs !== 'number' || !Number.isFinite(cue.startMs)) {
                 continue;
             }
             const startSec = cue.startMs / 1000;
-            if (startSec < outroEndSec + 2) {
+            if (startSec < outroEndSec + 5) {
                 continue;
             }
-            if (hasDuration && startSec >= durationSec - 3) {
+            if (hasDuration && startSec >= durationSec - 5) {
                 continue;
             }
             if (earliest === null || startSec < earliest) {
@@ -278,14 +279,18 @@ export const getActiveSkipAction = (
         }
 
         if (seg.type === 'outro') {
-            const postCreditStartSec = findPostCreditStartSec(
-                seg.end,
-                segments,
-                subtitleCues,
-                durationSec
-            );
+            const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec);
+            const postCreditStartSec =
+                seg.end - seg.start >= 30
+                    ? findPostCreditStartSec(seg.end, segments, subtitleCues, durationSec)
+                    : null;
 
-            if (postCreditStartSec !== null && config.postCredits) {
+            if (
+                postCreditStartSec !== null &&
+                config.postCredits &&
+                postCreditStartSec >= seg.end + 5 &&
+                (!hasDuration || postCreditStartSec < durationSec - 5)
+            ) {
                 return {
                     type: 'postCredits',
                     label: 'Skip to Post-Credits',
@@ -519,8 +524,12 @@ const extractMalIdFromArmPayload = (data: unknown, season?: number): number | nu
         if (data.length === 0) {
             return null;
         }
+        const tvEntries = data.filter(
+            (item) => isPlainObject(item) && typeof item.media === 'string' && item.media.toUpperCase() === 'TV'
+        );
+        const candidates = tvEntries.length > 0 ? tvEntries : data;
         const seasonIndex = Math.max(0, (typeof season === 'number' && Number.isFinite(season) ? season : 1) - 1);
-        entry = data[seasonIndex] ?? data[0];
+        entry = candidates[seasonIndex] ?? candidates[0];
     }
 
     if (!isPlainObject(entry)) {
@@ -602,9 +611,14 @@ export const resolveMalId = async (
 const fetchAniSkipSegments = (
     malId: string | number,
     episode: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    episodeLengthSec?: number
 ): Promise<{ responded: boolean; segments: SkipSegment[] }> => {
-    const aniSkipUrl = `https://api.aniskip.com/v2/skip-times/${encodeURIComponent(String(malId))}/${episode}?types=op&types=ed&types=recap&episodeLength=0`;
+    const episodeLength =
+        typeof episodeLengthSec === 'number' && Number.isFinite(episodeLengthSec) && episodeLengthSec > 60
+            ? Math.round(episodeLengthSec)
+            : 0;
+    const aniSkipUrl = `https://api.aniskip.com/v2/skip-times/${encodeURIComponent(String(malId))}/${episode}?types=op&types=ed&types=recap&episodeLength=${episodeLength}`;
     return fetchJsonWithTimeout(aniSkipUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
         if (!res) {
             return { responded: false, segments: [] };
@@ -621,7 +635,8 @@ export const fetchEpisodeSkipSegments = async (
     season?: number,
     episode?: number,
     signal?: AbortSignal,
-    malId?: number | string | null
+    malId?: number | string | null,
+    episodeLengthSec?: number
 ): Promise<SkipSegment[]> => {
     const trimmedId = typeof imdbId === 'string' ? imdbId.trim() : '';
     const explicitMalId =
@@ -637,7 +652,11 @@ export const fetchEpisodeSkipSegments = async (
         return [];
     }
 
-    const cacheKey = `${trimmedId}|${explicitMalId ?? ''}|${season ?? ''}|${episode ?? ''}`;
+    const normalizedEpisodeLength =
+        typeof episodeLengthSec === 'number' && Number.isFinite(episodeLengthSec) && episodeLengthSec > 60
+            ? Math.round(episodeLengthSec)
+            : 0;
+    const cacheKey = `${trimmedId}|${explicitMalId ?? ''}|${season ?? ''}|${episode ?? ''}|${normalizedEpisodeLength}`;
     const cache = readCache();
     if (cache[cacheKey]) {
         return cache[cacheKey].segments;
@@ -669,14 +688,14 @@ export const fetchEpisodeSkipSegments = async (
 
     if (typeof episode === 'number' && Number.isFinite(episode)) {
         if (explicitMalId) {
-            requests.push(fetchAniSkipSegments(explicitMalId, episode, signal));
+            requests.push(fetchAniSkipSegments(explicitMalId, episode, signal, normalizedEpisodeLength));
         } else if (isImdbId || isKitsuId) {
             requests.push(
                 resolveMalId(trimmedId, season, signal).then((lookedUpMalId) => {
                     if (!lookedUpMalId || signal?.aborted) {
                         return { responded: false, segments: [] };
                     }
-                    return fetchAniSkipSegments(lookedUpMalId, episode, signal);
+                    return fetchAniSkipSegments(lookedUpMalId, episode, signal, normalizedEpisodeLength);
                 })
             );
         }

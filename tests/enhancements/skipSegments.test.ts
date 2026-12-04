@@ -143,12 +143,25 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
             targetSec: 1410,
         });
 
-        // Cue at 1411.5s is < outro.end + 2s (1412s), and cue at 1448s is >= durationSec - 3 (1447s)
+        // Cue at 1413s is < outro.end + 5s (1415s), and cue at 1446s is >= durationSec - 5 (1445s)
         const nonPostCreditCues: Cue[] = [
-            { startMs: 1411500, endMs: 1412000 },
-            { startMs: 1448000, endMs: 1449500 },
+            { startMs: 1413000, endMs: 1414000 },
+            { startMs: 1446000, endMs: 1449500 },
         ];
         assert.deepEqual(getActiveSkipAction(1350, segments, nonPostCreditCues, ALL_ENABLED, 1450), {
+            type: 'outro',
+            label: 'Skip Outro',
+            targetSec: 1410,
+        });
+
+        // Short outro (< 30s) never triggers postCredits even with later dialogue
+        const shortOutro: SkipSegment[] = [
+            { type: 'outro', start: 1390, end: 1410 },
+        ];
+        const postCreditCues: Cue[] = [
+            { startMs: 1425000, endMs: 1429000 },
+        ];
+        assert.deepEqual(getActiveSkipAction(1395, shortOutro, postCreditCues, ALL_ENABLED, 1460), {
             type: 'outro',
             label: 'Skip Outro',
             targetSec: 1410,
@@ -300,6 +313,65 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
         const refreshedKitsu = await resolveMalId('kitsu:7442');
         assert.equal(refreshedKitsu, 16498);
         assert.equal(requestedUrls.length, 4);
+    });
+
+    it('resolveMalId prioritizes TV entries over SPECIAL/OVA entries before indexing by season', async () => {
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url === 'https://arm.haglund.dev/api/v2/imdb?id=tt22248376') {
+                return new Response(
+                    JSON.stringify([
+                        { myanimelist: 99999, media: 'SPECIAL' },
+                        { myanimelist: 52991, media: 'TV' },
+                        { myanimelist: 88888, media: 'OVA' },
+                        { myanimelist: 59978, media: 'TV' },
+                    ]),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            if (url === 'https://arm.haglund.dev/api/v2/imdb?id=tt0000001') {
+                return new Response(
+                    JSON.stringify([
+                        { myanimelist: 77777, media: 'OVA' },
+                    ]),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            return new Response('Not found', { status: 404 });
+        }) as typeof fetch;
+
+        assert.equal(await resolveMalId('tt22248376', 1), 52991);
+        assert.equal(await resolveMalId('tt22248376', 2), 59978);
+        // Falls back to non-TV entries when no TV entries exist
+        assert.equal(await resolveMalId('tt0000001', 1), 77777);
+    });
+
+    it('fetchEpisodeSkipSegments passes rounded episodeLength to AniSkip when > 60s', async () => {
+        const requestedUrls: string[] = [];
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = String(input);
+            requestedUrls.push(url);
+            if (url === 'https://api.aniskip.com/v2/skip-times/52991/1?types=op&types=ed&types=recap&episodeLength=1561') {
+                return new Response(
+                    JSON.stringify({
+                        found: true,
+                        results: [
+                            { skipType: 'op', interval: { startTime: 100, endTime: 190 } },
+                        ],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            return new Response('Not found', { status: 404 });
+        }) as typeof fetch;
+
+        const segments = await fetchEpisodeSkipSegments('mal:52991', 1, 1, undefined, null, 1560.6);
+        assert.deepEqual(segments, [{ type: 'intro', start: 100, end: 190 }]);
+        assert.ok(
+            requestedUrls.includes(
+                'https://api.aniskip.com/v2/skip-times/52991/1?types=op&types=ed&types=recap&episodeLength=1561'
+            )
+        );
     });
 
     it('fetchEpisodeSkipSegments resolves IMDb and Kitsu IDs via arm.haglund.dev and queries AniSkip', async () => {

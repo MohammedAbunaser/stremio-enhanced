@@ -165,14 +165,31 @@ export const useSkipSegments = ({
 
     const episodeKey = `${imdbId ?? ''}|${malId ?? ''}|${season ?? ''}|${episode ?? ''}`;
 
+    const currentTimeSec =
+        typeof currentTimeMs === 'number' && Number.isFinite(currentTimeMs)
+            ? currentTimeMs / 1000
+            : null;
+    const durationSec =
+        typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
+            ? durationMs / 1000
+            : null;
+    const knownEpisodeLengthSec =
+        durationSec !== null && durationSec > 60 ? Math.round(durationSec) : null;
+
     useEffect(() => {
         setDismissedKeys([]);
         setFetchedSegments([]);
+    }, [episodeKey]);
 
+    useEffect(() => {
         if (!skipConfig.enabled) {
+            setFetchedSegments([]);
             return;
         }
         if (!imdbId && !malId) {
+            return;
+        }
+        if (knownEpisodeLengthSec === null) {
             return;
         }
 
@@ -185,7 +202,8 @@ export const useSkipSegments = ({
             seasonNum,
             episodeNum,
             controller.signal,
-            malId
+            malId,
+            knownEpisodeLengthSec
         ).then((segments) => {
             if (!controller.signal.aborted) {
                 setFetchedSegments(segments);
@@ -195,16 +213,7 @@ export const useSkipSegments = ({
         return () => {
             controller.abort();
         };
-    }, [episodeKey, imdbId, malId, season, episode, skipConfig.enabled]);
-
-    const currentTimeSec =
-        typeof currentTimeMs === 'number' && Number.isFinite(currentTimeMs)
-            ? currentTimeMs / 1000
-            : null;
-    const durationSec =
-        typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
-            ? durationMs / 1000
-            : null;
+    }, [episodeKey, imdbId, malId, season, episode, skipConfig.enabled, knownEpisodeLengthSec]);
 
     const mergedSegments = useMemo(() => {
         const builtinSegments = stremioIntroOutroToSegments(introOutro, durationSec);

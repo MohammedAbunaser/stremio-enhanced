@@ -59,6 +59,7 @@ describe('enhancements/config', () => {
         assert.deepEqual(settings, DEFAULT_SETTINGS);
         assert.equal(getSetting('preferOriginalAudio'), true);
         assert.equal(getSetting('showAnimeFillerBadges'), true);
+        assert.equal(getSetting('playerAccentColor'), '#ffffff');
         assert.equal(getSetting('autoSyncHelperUrl'), 'http://127.0.0.1:11471');
         assert.deepEqual(getSetting('allowedSubtitleLanguages'), ['eng', 'en', 'ara', 'ar']);
     });
@@ -77,11 +78,14 @@ describe('enhancements/config', () => {
         assert.equal(received.length, 1);
         assert.equal(received[0].preferOriginalAudio, false);
 
+        setSetting('playerAccentColor', '#a855f7');
+        assert.equal(getSetting('playerAccentColor'), '#a855f7');
+
         unsubscribe();
         setSetting('enableNextEpisodePreload', false);
 
         assert.equal(getSetting('enableNextEpisodePreload'), false);
-        assert.equal(received.length, 1);
+        assert.equal(received.length, 2);
     });
 
     it('falls back cleanly to DEFAULT_SETTINGS when localStorage contains corrupted JSON', () => {

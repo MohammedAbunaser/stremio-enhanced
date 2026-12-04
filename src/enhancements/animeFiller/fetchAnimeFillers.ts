@@ -5,7 +5,8 @@ import { resolveMalId } from '../skipSegments/segmentMatcher.ts';
 export const FILLER_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_cache_v1';
 const FILLER_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FILLER_CACHE_ENTRIES = 500;
-const FETCH_TIMEOUT_MS = 4000;
+const FETCH_TIMEOUT_MS = 10000;
+const RETRY_DELAY_MS = 600;
 const MAX_JIKAN_PAGES = 15;
 
 type FillerCacheEntry = {
@@ -152,6 +153,28 @@ const fetchJsonWithTimeout = async (
     }
 };
 
+const delayWithAbort = (ms: number, signal?: AbortSignal): Promise<boolean> => {
+    if (signal?.aborted) {
+        return Promise.resolve(false);
+    }
+
+    return new Promise((resolve) => {
+        const onAbort = () => {
+            globalThis.clearTimeout(timerId);
+            resolve(false);
+        };
+        const timerId = globalThis.setTimeout(() => {
+            if (signal) {
+                signal.removeEventListener('abort', onAbort);
+            }
+            resolve(true);
+        }, ms);
+        if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+    });
+};
+
 export const fetchAnimeFillerEpisodes = async (
     imdbId: string,
     season?: number,
@@ -190,7 +213,13 @@ export const fetchAnimeFillerEpisodes = async (
             }
 
             const url = `https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}`;
-            const res = await fetchJsonWithTimeout(url, FETCH_TIMEOUT_MS, signal);
+            let res = await fetchJsonWithTimeout(url, FETCH_TIMEOUT_MS, signal);
+            if ((!res || res.status === 429) && !signal?.aborted) {
+                const waited = await delayWithAbort(RETRY_DELAY_MS, signal);
+                if (waited && !signal?.aborted) {
+                    res = await fetchJsonWithTimeout(url, FETCH_TIMEOUT_MS, signal);
+                }
+            }
             if (!res || !res.ok || res.status === 429 || !isPlainObject(res.data)) {
                 completedCleanly = false;
                 break;

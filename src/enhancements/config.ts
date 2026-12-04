@@ -29,6 +29,7 @@ export type NuvioSettings = {
     skipSegments: SkipSegmentsSettings;
     enableNextEpisodePreload: boolean;
     showAnimeFillerBadges: boolean;
+    playerAccentColor: string;
     subtitleStyle: SubtitleStyleSettings;
 };
 
@@ -49,6 +50,7 @@ export const DEFAULT_SETTINGS: NuvioSettings = {
     },
     enableNextEpisodePreload: true,
     showAnimeFillerBadges: true,
+    playerAccentColor: '#ffffff',
     subtitleStyle: {
         fontFamily: 'Cairo, "Segoe UI", sans-serif',
         fontSize: 100,
@@ -103,6 +105,9 @@ const mergeSettings = (raw: unknown): NuvioSettings => {
         allowedSubtitleLanguages: Array.isArray(raw.allowedSubtitleLanguages)
             ? raw.allowedSubtitleLanguages.filter((lang): lang is string => typeof lang === 'string')
             : [...DEFAULT_SETTINGS.allowedSubtitleLanguages],
+        playerAccentColor: typeof raw.playerAccentColor === 'string' && raw.playerAccentColor.trim().length > 0
+            ? raw.playerAccentColor.trim()
+            : DEFAULT_SETTINGS.playerAccentColor,
         skipSegments: {
             ...DEFAULT_SETTINGS.skipSegments,
             ...skipSegmentsRaw,
