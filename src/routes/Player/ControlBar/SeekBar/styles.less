@@ -5,6 +5,8 @@
     slider-track-before: track-before;
     slider-track-after: track-after;
     slider-thumb: thumb;
+    slider-intro: intro;
+    slider-outro: outro;
 }
 
 .seek-bar-container {
@@ -13,83 +15,17 @@
     align-items: center;
     overflow: visible;
 
-    .label {
-        flex: none;
-        width: 5.5rem;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        direction: rtl;
-        text-align: center;
-        font-size: 1.1rem;
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-        color: var(--player-foreground-color);
-        opacity: 0.9;
-    }
-
-    .live-badge-layer {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 3.25rem;
-        height: 1.5rem;
-        padding: 0 0.6rem;
-        margin: 0 auto;
-        border-radius: 999px;
-        background-color: rgba(255, 255, 255, 0.16);
-
-        &.at-live {
-            background-color: #e50914;
-            box-shadow: 0 0 10px rgba(229, 9, 20, 0.45);
-        }
-
-        .live-badge-label {
-            font-size: 0.75rem;
-            font-weight: 700;
-            line-height: 1;
-            text-transform: uppercase;
-            color: #fff;
-            color: var(--player-foreground-color);
-        }
-    }
-
-    .live-delay {
-        direction: ltr;
-        display: inline-block;
-        font-variant-numeric: tabular-nums;
-    }
-
-    .live-action {
-        display: flex;
-        flex: none;
-        align-items: center;
-        justify-content: center;
-        width: 5.5rem;
-    }
-
-    .go-live {
-        flex: none;
-        padding: 0.3rem 0.75rem;
-        border-radius: 999px;
-        color: var(--foreground-color-primary);
-        font-size: 0.9rem;
-        white-space: nowrap;
-        transition: background-color 150ms ease;
-
-        &:hover,
-        &:focus {
-            background-color: rgba(255, 255, 255, 0.12);
-        }
-    }
-
     .slider-wrapper {
         flex: 1;
         align-self: stretch;
-        margin: 0 var(--thumb-size);
+        margin: 0;
         overflow: visible;
     }
 
     .slider {
+        --track-size: 5px;
+        --thumb-size: 11px;
+
         height: 100%;
         overflow: visible;
 
@@ -104,25 +40,30 @@
         .slider-track {
             height: var(--track-size);
             border-radius: 999px;
-            background-color: rgba(255, 255, 255, 0.18);
+            background-color: rgba(255, 255, 255, 0.24);
             opacity: 1;
-            transition: height 150ms ease, background-color 150ms ease;
+            transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
         }
 
         .slider-track-before {
             height: var(--track-size);
             border-radius: 999px;
-            background-color: rgba(255, 255, 255, 0.34);
-            transition: height 150ms ease;
+            background-color: rgba(255, 255, 255, 0.38);
+            transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .slider-track-after {
             height: var(--track-size);
             border-radius: 999px;
-            background: linear-gradient(90deg, #7c3aed 0%, #a855f7 100%);
-            box-shadow: 0 0 12px rgba(168, 85, 247, 0.55);
-            filter: drop-shadow(0 0 6px rgba(168, 85, 247, 0.45));
-            transition: height 150ms ease;
+            background: var(--nuvio-accent, #ffffff);
+            box-shadow: 0 0 12px color-mix(in srgb, var(--nuvio-accent, #ffffff) 48%, transparent);
+            filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nuvio-accent, #ffffff) 42%, transparent));
+            transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .slider-intro,
+        .slider-outro {
+            transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .slider-thumb {
@@ -130,22 +71,29 @@
             height: var(--thumb-size);
             background-color: #ffffff;
             border-radius: 999px;
-            box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.25), 0 2px 8px rgba(0, 0, 0, 0.45);
-            transition: width 150ms ease, height 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+            transform: translateX(-50%);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--nuvio-accent, #ffffff) 26%, transparent), 0 2px 8px rgba(0, 0, 0, 0.45);
+            transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
         }
 
         &:hover,
+        &:active,
         &:global(.active) {
-            --track-size: 7px;
-            --thumb-size: 15px;
+            --track-size: 11px;
+            --thumb-size: 17px;
 
             .slider-track {
-                background-color: rgba(255, 255, 255, 0.24);
+                background-color: rgba(255, 255, 255, 0.30);
+            }
+
+            .slider-track-after {
+                background: var(--nuvio-accent, #ffffff);
+                filter: drop-shadow(0 0 10px color-mix(in srgb, var(--nuvio-accent, #ffffff) 58%, transparent));
             }
 
             .slider-thumb {
                 transform: translateX(-50%);
-                box-shadow: 0 0 0 5px rgba(168, 85, 247, 0.35), 0 2px 10px rgba(0, 0, 0, 0.5);
+                box-shadow: 0 0 0 5px color-mix(in srgb, var(--nuvio-accent, #ffffff) 36%, transparent), 0 3px 10px rgba(0, 0, 0, 0.55);
             }
         }
     }
@@ -153,10 +101,10 @@
 
 .seek-tooltip {
     position: fixed;
-    transform: translate(-50%, calc(-100% - 1rem));
+    transform: translate(-50%, calc(-100% - 0.5rem));
     padding: 0.4rem 0.8rem;
-    font-size: 1.1rem;
-    font-weight: 500;
+    font-size: 1.05rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--player-foreground-color);
     white-space: nowrap;
@@ -177,10 +125,11 @@
 
 @media (prefers-reduced-motion: reduce) {
     .seek-bar-container {
-        .go-live,
         .slider .slider-track,
         .slider .slider-track-before,
         .slider .slider-track-after,
+        .slider .slider-intro,
+        .slider .slider-outro,
         .slider .slider-thumb {
             transition: none;
         }

@@ -49,11 +49,24 @@ const { matchBingeStream, buildAddonStreamUrl, buildPlayerRoutePath } = require(
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const { default: useMediaSession } = require('./useMediaSession');
+const { getSettings, subscribeSettings } = require('stremio/enhancements/config');
 
 const GAMEPAD_HANDLER_ID = 'player';
 
 const CAST_DEVICES_REFRESH_INTERVAL = 5000;
 const TORRENT_METADATA_TIMEOUT_MS = 5000;
+
+const getContrastTextColor = (hex) => {
+    if (typeof hex !== 'string') return '#0b0b12';
+    const cleaned = hex.trim().replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return '#0b0b12';
+    const r = parseInt(cleaned.slice(0, 2), 16) / 255;
+    const g = parseInt(cleaned.slice(2, 4), 16) / 255;
+    const b = parseInt(cleaned.slice(4, 6), 16) / 255;
+    const toLinear = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+    return luminance > 0.35 ? '#0b0b12' : '#ffffff';
+};
 
 const Player = () => {
     const { stream, streamTransportUrl, metaTransportUrl, type, id, videoId } = useParams();
@@ -119,11 +132,38 @@ const Player = () => {
     const [speedMenuOpen, , closeSpeedMenu, toggleSpeedMenu] = useBinaryState(false);
     const [statisticsMenuOpen, openStatisticsMenu, closeStatisticsMenu, toggleStatisticsMenu] = useBinaryState(false);
     const [castDevicesMenuOpen, , closeCastDevicesMenu, toggleCastDevicesMenu] = useBinaryState(false);
+    const [playerAccentColor, setPlayerAccentColor] = React.useState(() => getSettings().playerAccentColor || '#ffffff');
+    React.useEffect(() => {
+        return subscribeSettings((nextSettings) => {
+            setPlayerAccentColor(nextSettings.playerAccentColor || '#ffffff');
+        });
+    }, []);
     const metaItemContent = player.metaItem !== null && player.metaItem.type === 'Ready' ? player.metaItem.content : null;
 
     const isEpg = (player.live ?? null) !== null;
     const currentEpgVideo = player.live?.currentProgram ?? null;
     const upcomingVideo = isEpg ? player.live?.nextProgram ?? null : player.nextVideo;
+    const activeVideoId = player.selected?.streamRequest?.path?.id ?? urlParams.videoId ?? null;
+    const activeVideo = React.useMemo(() => {
+        if (isEpg && currentEpgVideo) {
+            return currentEpgVideo;
+        }
+        if (!metaItemContent || !Array.isArray(metaItemContent.videos)) {
+            return null;
+        }
+        if (activeVideoId) {
+            const matchedById = metaItemContent.videos.find(({ id }) => id === activeVideoId);
+            if (matchedById) {
+                return matchedById;
+            }
+        }
+        if (player.seriesInfo && typeof player.seriesInfo.season === 'number' && typeof player.seriesInfo.episode === 'number') {
+            return metaItemContent.videos.find(
+                (item) => item.season === player.seriesInfo.season && item.episode === player.seriesInfo.episode
+            ) || null;
+        }
+        return null;
+    }, [isEpg, currentEpgVideo, metaItemContent, activeVideoId, player.seriesInfo]);
     const epgNow = useLiveRefresh('Player', 'player', isEpg, EPG_PLAYER_NOW_REFRESH_INTERVAL);
     const livePlayback = isEpg || video.state.live !== null;
     const seekStart = livePlayback ? video.state.live?.start : 0;
@@ -977,10 +1017,11 @@ const Player = () => {
 
     useShortcut('volume', React.useCallback((combo) => {
         if (video.state.volume !== null) {
-            const volume = combo === 0 ? Math.min(video.state.volume + 5, 200) : Math.max(video.state.volume - 5, 0);
+            const maxVolume = platform.shell.active ? 200 : 100;
+            const volume = combo === 0 ? Math.min(video.state.volume + 5, maxVolume) : Math.max(video.state.volume - 5, 0);
             onVolumeChangeRequested(volume);
         }
-    }, [onVolumeChangeRequested, video.state.volume]), !menusOpen);
+    }, [onVolumeChangeRequested, video.state.volume, platform.shell.active]), routeFocused && !menusOpen);
 
     useShortcut('audioMenu', React.useCallback(() => {
         closeMenus();
@@ -1200,6 +1241,34 @@ const Player = () => {
     }, [routeFocused, skipShortcutBlocked, activeSkipAction, triggerSkipSegment]);
 
     React.useEffect(() => {
+        if (!routeFocused || menusOpen) {
+            return;
+        }
+        const onArrowKeyDown = (event) => {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+                return;
+            }
+            const keyboardKeys = getKeyboardShortcutKeys(event);
+            if (!keyboardKeys.includes('ArrowUp') && !keyboardKeys.includes('ArrowDown')) {
+                return;
+            }
+            const target = event.target;
+            if (
+                target instanceof HTMLElement &&
+                (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+                    target.isContentEditable ||
+                    (playerRef.current && target !== document.body && target !== document.documentElement && !playerRef.current.contains(target)))
+            ) {
+                return;
+            }
+            event.spatialNavigationPrevented = true;
+            event.preventDefault();
+        };
+        window.addEventListener('keydown', onArrowKeyDown, true);
+        return () => window.removeEventListener('keydown', onArrowKeyDown, true);
+    }, [routeFocused, menusOpen]);
+
+    React.useEffect(() => {
         video.events.on('error', onError);
         video.events.on('ended', onEnded);
 
@@ -1236,6 +1305,10 @@ const Player = () => {
 
     return (
         <div ref={playerRef} className={classnames(styles['player-container'], { [styles['overlayHidden']]: overlayHidden })}
+            style={{
+                '--nuvio-accent': playerAccentColor,
+                '--nuvio-accent-contrast': getContrastTextColor(playerAccentColor),
+            }}
             data-next-episode-ready={nextEpisodePreloadedReady ? 'true' : undefined}
             data-next-episode-countdown={nextEpisodeCountdownSec !== null ? String(nextEpisodeCountdownSec) : undefined}
             onMouseDown={onContainerMouseDown}
@@ -1333,6 +1406,9 @@ const Player = () => {
                 subtitlesTracks={allSubtitleTracks}
                 audioTracks={video.state.audioTracks}
                 metaItem={player.metaItem}
+                video={activeVideo}
+                seriesInfo={player.seriesInfo}
+                title={player.title}
                 nextVideo={isEpg ? null : player.nextVideo}
                 stream={player.selected !== null ? player.selected.stream : null}
                 introOutro={player?.introOutro}
@@ -1373,7 +1449,7 @@ const Player = () => {
             {
                 nextVideoPopupVisible ?
                     <NextVideoPopup
-                        className={classnames(styles['layer'], styles['menu-layer'])}
+                        className={classnames(styles['layer'], styles['next-video-layer'])}
                         metaItem={metaItemContent}
                         nextVideo={upcomingVideo}
                         isEpg={isEpg}

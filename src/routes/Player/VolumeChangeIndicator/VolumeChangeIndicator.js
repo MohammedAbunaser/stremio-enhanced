@@ -44,7 +44,15 @@ const VolumeChangeIndicator = React.memo(({ muted, volume }) => {
                 volumeIndicatorOpen ?
                     <div className={classNames(styles['layer'], styles['volume-change-indicator'])}>
                         <Icon name={iconName} className={styles['volume-icon']} />
-                        <VolumeSlider volume={volume} className={styles['volume-slider']} />
+                        <VolumeSlider muted={muted} volume={volume} className={styles['volume-slider']} />
+                        {
+                            typeof volume === 'number' && !isNaN(volume) ?
+                                <div className={styles['volume-label']}>
+                                    {`${Math.round(muted ? 0 : volume)}%`}
+                                </div>
+                                :
+                                null
+                        }
                     </div>
                     :
                     null

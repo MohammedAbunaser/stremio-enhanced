@@ -7,15 +7,14 @@ const classnames = require('classnames');
 const debounce = require('lodash.debounce');
 const { useTranslation } = require('react-i18next');
 const { default: useRouteFocused } = require('stremio/common/useRouteFocused');
-const { useBinaryState } = require('stremio/common');
 const { getInterfaceScale } = require('stremio/common/interfaceScale');
-const { Button, Slider } = require('stremio/components');
+const { Slider } = require('stremio/components');
 const formatTime = require('./formatTime');
 const styles = require('./styles');
 
 const formatLiveDelay = (delay) => `−${formatTime(Math.max(0, delay)).replace(/^00:/, '').replace(/^0(?=\d:)/, '')}`;
 
-const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPlayRequested, introOutro, playbackSpeed, live, liveTiming, seekable, paused, buffering }) => {
+const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPreviewTimeChange, introOutro, live, liveTiming, seekable }) => {
     const { t } = useTranslation();
     const minimum = live && seekable ? liveTiming.start : 0;
     const maximum = live ? seekable ? liveTiming.end : 100 : duration;
@@ -28,15 +27,20 @@ const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPlayR
     const behindLive = live && seekable && Number.isFinite(displayedTime) && maximum - displayedTime > liveTiming.tolerance;
     const currentTime = live && !behindLive ? maximum : displayedTime;
 
-    const [remainingTimeMode,,, toggleRemainingTimeMode] = useBinaryState(false);
+    const updatePreviewTime = React.useCallback((nextSeekTime) => {
+        setSeekTime(nextSeekTime);
+        if (typeof onPreviewTimeChange === 'function') {
+            onPreviewTimeChange(nextSeekTime);
+        }
+    }, [onPreviewTimeChange]);
     const resetTimeDebounced = React.useCallback(debounce(() => {
-        setSeekTime(null);
-    }, 1500), []);
-    const onSlide = React.useCallback((time) => {
+        updatePreviewTime(null);
+    }, 1500), [updatePreviewTime]);
+    const onSlide = React.useCallback((nextTime) => {
         resetTimeDebounced.cancel();
         setHover(null);
-        setSeekTime(time);
-    }, []);
+        updatePreviewTime(nextTime);
+    }, [resetTimeDebounced, updatePreviewTime]);
     const onMouseMove = React.useCallback((event) => {
         if (disabled || sliderRef.current === null) {
             return;
@@ -50,43 +54,27 @@ const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPlayR
     const onMouseLeave = React.useCallback(() => {
         setHover(null);
     }, []);
-    const onComplete = React.useCallback((time) => {
+    const onComplete = React.useCallback((nextTime) => {
         resetTimeDebounced();
-        setSeekTime(time);
+        updatePreviewTime(nextTime);
         if (typeof onSeekRequested === 'function') {
-            onSeekRequested(time);
+            onSeekRequested(nextTime);
         }
-    }, [onSeekRequested]);
-    const goLive = () => {
-        if (disabled) return;
-        onComplete(maximum);
-        if (typeof onPlayRequested === 'function') onPlayRequested();
-    };
+    }, [resetTimeDebounced, updatePreviewTime, onSeekRequested]);
     React.useLayoutEffect(() => {
         if (!routeFocused || disabled) {
             resetTimeDebounced.cancel();
-            setSeekTime(null);
+            updatePreviewTime(null);
             setHover(null);
         }
-    }, [routeFocused, disabled]);
+    }, [routeFocused, disabled, resetTimeDebounced, updatePreviewTime]);
     React.useEffect(() => {
         return () => {
             resetTimeDebounced.cancel();
         };
-    }, []);
+    }, [resetTimeDebounced]);
     return (
         <div className={classnames(className, styles['seek-bar-container'], { 'active': seekTime !== null })}>
-            <div className={styles['label']}>
-                {
-                    live ?
-                        behindLive ? <span className={styles['live-delay']}>{formatLiveDelay(maximum - displayedTime)}</span> :
-                            <div className={classnames(styles['live-badge-layer'], { [styles['at-live']]: paused === false && !buffering })}>
-                                <div className={styles['live-badge-label']}>{t('PLAYER_LIVE')}</div>
-                            </div>
-                        :
-                        formatTime(currentTime)
-                }
-            </div>
             <div ref={sliderRef} className={styles['slider-wrapper']} onMouseMove={onMouseMove} onMouseLeave={onMouseLeave}>
                 <Slider
                     className={classnames(styles['slider'], { 'active': seekTime !== null, [styles['live-slider']]: live })}
@@ -124,17 +112,6 @@ const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPlayR
                         null
                 }
             </div>
-            {live ?
-                <div className={styles['live-action']}>
-                    {seekable && (behindLive || paused) && <Button className={styles['go-live']} role={'button'} onClick={goLive}>{t('PLAYER_GO_LIVE', { defaultValue: 'Go live' })}</Button>}
-                </div>
-                : <Button onClick={toggleRemainingTimeMode} tabIndex={-1}>
-                    <div className={styles['label']}>
-                        {remainingTimeMode && duration !== null && !isNaN(duration)
-                            ? formatTime((duration - currentTime)/playbackSpeed, '-')
-                            : formatTime(duration) }
-                    </div>
-                </Button>}
         </div>
     );
 };
@@ -146,6 +123,7 @@ SeekBar.propTypes = {
     buffered: PropTypes.number,
     onSeekRequested: PropTypes.func,
     onPlayRequested: PropTypes.func,
+    onPreviewTimeChange: PropTypes.func,
     introOutro: PropTypes.shape({
         intro: PropTypes.shape({
             from: PropTypes.number,

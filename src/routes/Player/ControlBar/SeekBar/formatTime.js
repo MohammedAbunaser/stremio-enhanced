@@ -6,13 +6,19 @@ const formatUnit = (value) => {
 
 const formatTime = (time, prefix = '') => {
     if (time === null || isNaN(time)) {
-        return '--:--:--';
+        return '--:--';
     }
 
-    const hours = Math.floor(time / (1000 * 60 * 60));
-    const minutes = Math.floor((time / (1000 * 60)) % 60);
-    const seconds = Math.floor((time / 1000) % 60);
-    return `${formatUnit(hours)}:${formatUnit(minutes)}:${formatUnit(seconds)}${prefix}`;
+    const totalSeconds = Math.max(0, Math.floor(time / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+        return `${prefix}${hours}:${formatUnit(minutes)}:${formatUnit(seconds)}`;
+    }
+
+    return `${prefix}${formatUnit(minutes)}:${formatUnit(seconds)}`;
 };
 
 module.exports = formatTime;

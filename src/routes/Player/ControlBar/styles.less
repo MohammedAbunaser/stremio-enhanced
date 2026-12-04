@@ -3,21 +3,62 @@
 @import (reference) '~stremio/common/screen-sizes.less';
 
 .control-bar-container {
-    margin: 0 1.25rem 1rem;
-    padding: 0.65rem 1.5rem 0.5rem;
-    border-radius: 1.25rem;
-    background: linear-gradient(180deg, rgba(16, 16, 24, 0.72) 0%, rgba(10, 10, 16, 0.86) 100%);
-    backdrop-filter: blur(22px) saturate(140%);
-    -webkit-backdrop-filter: blur(22px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 3.5rem calc(2.25rem + var(--safe-area-inset-right)) calc(1.35rem + var(--safe-area-inset-bottom)) calc(2.25rem + var(--safe-area-inset-left));
+    border: none;
+    border-radius: 0;
+    background: linear-gradient(0deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.52) 55%, rgba(0, 0, 0, 0) 100%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
     overflow: visible;
 
-    .seek-bar {
-        --track-size: 4px;
-        --thumb-size: 12px;
+    .meta-container {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.2rem;
+        max-width: min(48rem, 100%);
+        margin-bottom: 0.75rem;
+        pointer-events: none;
 
-        height: 2.5rem;
+        .meta-title {
+            max-width: 100%;
+            font-size: 1.35rem;
+            font-weight: 700;
+            line-height: 1.22;
+            color: #ffffff;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .meta-subtitle {
+            max-width: 100%;
+            font-size: 0.88rem;
+            font-weight: 500;
+            line-height: 1.25;
+            color: rgba(255, 255, 255, 0.78);
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .meta-year {
+            font-size: 0.78rem;
+            font-weight: 500;
+            line-height: 1.2;
+            color: rgba(255, 255, 255, 0.55);
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+            font-variant-numeric: tabular-nums;
+        }
+    }
+
+    .seek-bar {
+        height: 2rem;
+        margin-bottom: 0.35rem;
         overflow: visible;
     }
 
@@ -25,13 +66,13 @@
         display: flex;
         flex-direction: row;
         align-items: center;
-        gap: 0.25rem;
+        gap: 0.2rem;
         overflow: visible;
 
         .control-bar-button {
             flex: none;
-            width: 4rem;
-            height: 4rem;
+            width: 3.5rem;
+            height: 3.5rem;
             display: flex;
             justify-content: center;
             align-items: center;
@@ -39,7 +80,7 @@
             transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 
             &:hover:not(:global(.disabled)) {
-                background-color: rgba(255, 255, 255, 0.10);
+                background-color: rgba(255, 255, 255, 0.12);
                 transform: scale(1.06);
             }
 
@@ -48,7 +89,7 @@
             }
 
             &:focus-visible {
-                box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.65);
+                box-shadow: 0 0 0 2px color-mix(in srgb, var(--nuvio-accent, #ffffff) 65%, transparent);
             }
 
             &:global(.disabled) {
@@ -59,8 +100,8 @@
 
             .icon {
                 flex: none;
-                width: 2.2rem;
-                height: 2.2rem;
+                width: 2rem;
+                height: 2rem;
                 color: var(--player-foreground-color);
                 transition: transform 150ms ease;
             }
@@ -70,19 +111,122 @@
             --track-size: 4px;
             --thumb-size: 11px;
 
-            flex: 0 1 10rem;
-            height: 4rem;
-            margin: 0 0.5rem;
+            flex: 0 1 8.5rem;
+            min-width: 5rem;
+            height: 3.5rem;
+            margin: 0 0.25rem 0 0.35rem;
+        }
+
+        .volume-percentage {
+            flex: none;
+            min-width: 3rem;
+            margin-right: 0.35rem;
+            font-size: 0.92rem;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            color: rgba(255, 255, 255, 0.88);
+            white-space: nowrap;
+
+            &.muted {
+                color: rgba(255, 255, 255, 0.45);
+            }
         }
 
         .spacing {
             flex: 1;
+            min-width: 0.5rem;
+        }
+
+        .time-button {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.4rem 0.7rem;
+            margin-right: 0.25rem;
+            border-radius: 999px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            transition: background-color 150ms ease;
+
+            &:hover {
+                background-color: rgba(255, 255, 255, 0.12);
+            }
+
+            .time-current {
+                color: rgba(255, 255, 255, 0.94);
+            }
+
+            .time-separator {
+                color: rgba(255, 255, 255, 0.45);
+            }
+
+            .time-duration {
+                color: rgba(255, 255, 255, 0.65);
+            }
+        }
+
+        .live-status {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-right: 0.35rem;
+
+            .live-badge-layer {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 3.25rem;
+                height: 1.5rem;
+                padding: 0 0.6rem;
+                border-radius: 999px;
+                background-color: rgba(255, 255, 255, 0.16);
+
+                &.at-live {
+                    background-color: #e50914;
+                    box-shadow: 0 0 10px rgba(229, 9, 20, 0.45);
+                }
+
+                .live-badge-label {
+                    font-size: 0.75rem;
+                    font-weight: 700;
+                    line-height: 1;
+                    text-transform: uppercase;
+                    color: var(--player-foreground-color);
+                }
+            }
+
+            .live-delay {
+                font-size: 0.95rem;
+                font-weight: 500;
+                font-variant-numeric: tabular-nums;
+                color: rgba(255, 255, 255, 0.9);
+                white-space: nowrap;
+            }
+
+            .go-live {
+                flex: none;
+                padding: 0.3rem 0.75rem;
+                border-radius: 999px;
+                color: var(--foreground-color-primary);
+                font-size: 0.88rem;
+                white-space: nowrap;
+                transition: background-color 150ms ease;
+
+                &:hover,
+                &:focus {
+                    background-color: rgba(255, 255, 255, 0.12);
+                }
+            }
         }
 
         .control-bar-buttons-menu-button {
             flex: none;
-            width: 4rem;
-            height: 4rem;
+            width: 3.5rem;
+            height: 3.5rem;
             display: none;
             justify-content: center;
             align-items: center;
@@ -90,19 +234,19 @@
             transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 
             &:hover {
-                background-color: rgba(255, 255, 255, 0.10);
+                background-color: rgba(255, 255, 255, 0.12);
                 transform: scale(1.06);
             }
 
             &:focus-visible {
-                box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.65);
+                box-shadow: 0 0 0 2px color-mix(in srgb, var(--nuvio-accent, #ffffff) 65%, transparent);
             }
 
             .icon {
                 flex: none;
-                width: 2.2rem;
-                height: 2.2rem;
-                color: var(--foreground-color-primary);
+                width: 2rem;
+                height: 2rem;
+                color: var(--player-foreground-color);
             }
         }
 
@@ -110,29 +254,63 @@
             flex: none;
             display: flex;
             flex-direction: row;
-            gap: 0.25rem;
+            gap: 0.2rem;
             overflow: visible;
+        }
+    }
+}
+
+@media only screen and (max-width: @xsmall) {
+    .control-bar-container {
+        padding: 3rem calc(1.5rem + var(--safe-area-inset-right)) calc(1.15rem + var(--safe-area-inset-bottom)) calc(1.5rem + var(--safe-area-inset-left));
+
+        .control-bar-buttons-container {
+            .control-bar-button,
+            .control-bar-buttons-menu-button {
+                width: 3.1rem;
+                height: 3.1rem;
+
+                .icon {
+                    width: 1.85rem;
+                    height: 1.85rem;
+                }
+            }
+
+            .volume-slider {
+                flex: 0 1 6.5rem;
+                min-width: 4rem;
+                height: 3.1rem;
+            }
         }
     }
 }
 
 @media only screen and (max-width: @minimum) {
     .control-bar-container {
-        margin: 0 0.5rem 0.5rem;
-        padding: 0.45rem 0.25rem 0.35rem;
-        border-radius: 1rem;
+        margin: 0;
+        padding: 2.5rem calc(1rem + var(--safe-area-inset-right)) calc(1rem + var(--safe-area-inset-bottom)) calc(1rem + var(--safe-area-inset-left));
+        border-radius: 0;
+
+        .meta-container {
+            margin-bottom: 0.5rem;
+
+            .meta-title {
+                font-size: 1.15rem;
+            }
+        }
 
         .seek-bar {
-            margin: 0 1rem;
+            margin: 0 0 0.25rem;
         }
 
         .control-bar-buttons-container {
             position: relative;
-            padding: 0 0.25rem;
+            padding: 0;
             overflow: visible;
             gap: 0.15rem;
 
-            .volume-slider {
+            .volume-slider,
+            .volume-percentage {
                 display: none;
             }
 
@@ -143,11 +321,11 @@
             .control-bar-buttons-menu-container {
                 position: absolute;
                 right: 0rem;
-                bottom: 4.75rem;
+                bottom: 4rem;
                 padding: 0.5rem;
-                margin: 0.5rem;
+                margin: 0.25rem;
                 gap: 0.15rem;
-                max-width: calc(var(--dynamic-viewport-width) - 1rem);
+                max-width: calc(var(--dynamic-viewport-width) - 2rem);
                 border-radius: 1rem;
                 background: linear-gradient(180deg, rgba(16, 16, 24, 0.88) 0%, rgba(10, 10, 16, 0.94) 100%);
                 backdrop-filter: blur(20px) saturate(140%);
@@ -168,7 +346,9 @@
     .control-bar-container {
         .control-bar-buttons-container {
             .control-bar-button,
-            .control-bar-buttons-menu-button {
+            .control-bar-buttons-menu-button,
+            .time-button,
+            .live-status .go-live {
                 transition: none;
 
                 &:hover:not(:global(.disabled)),

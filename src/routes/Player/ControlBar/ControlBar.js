@@ -7,10 +7,14 @@ const { default: Icon } = require('@stremio/stremio-icons/react');
 const { Button } = require('stremio/components');
 const { useServices } = require('stremio/services');
 const SeekBar = require('./SeekBar');
+const formatTime = require('./SeekBar/formatTime');
 const VolumeSlider = require('./VolumeSlider');
 const styles = require('./styles');
-const { usePlatform } = require('stremio/common');
+const { usePlatform, useBinaryState } = require('stremio/common');
+const { default: getReleaseYear } = require('stremio/common/getReleaseYear');
 const { t } = require('i18next');
+
+const formatLiveDelay = (delay) => `−${formatTime(Math.max(0, delay)).replace(/^00:/, '').replace(/^0(?=\d:)/, '')}`;
 
 const VIDEO_SCALE_ICONS = {
     contain: 'video-scale-fit',
@@ -30,6 +34,9 @@ const ControlBar = React.forwardRef(({
     subtitlesTracks,
     audioTracks,
     metaItem,
+    video,
+    seriesInfo,
+    title,
     nextVideo,
     stream,
     introOutro,
@@ -64,6 +71,82 @@ const ControlBar = React.forwardRef(({
     const { chromecast } = useServices();
     const platform = usePlatform();
     const [chromecastServiceActive, setChromecastServiceActive] = React.useState(() => chromecast.active);
+    const [previewTime, setPreviewTime] = React.useState(null);
+    const [remainingTimeMode, , , toggleRemainingTimeMode] = useBinaryState(false);
+
+    const metaContent = metaItem?.content ?? (metaItem?.name ? metaItem : null);
+    const activeVideo = React.useMemo(() => {
+        if (video) {
+            return video;
+        }
+        if (!Array.isArray(metaContent?.videos) || !seriesInfo) {
+            return null;
+        }
+        if (typeof seriesInfo.season === 'number' && typeof seriesInfo.episode === 'number') {
+            return metaContent.videos.find(
+                (item) => item.season === seriesInfo.season && item.episode === seriesInfo.episode
+            ) || null;
+        }
+        return null;
+    }, [video, metaContent, seriesInfo]);
+
+    const primaryTitle = React.useMemo(() => {
+        const candidate = metaContent?.name || title || stream?.name || '';
+        return typeof candidate === 'string' ? candidate.trim() : '';
+    }, [metaContent, title, stream]);
+
+    const episodeLine = React.useMemo(() => {
+        const season = typeof activeVideo?.season === 'number' ? activeVideo.season : (typeof seriesInfo?.season === 'number' ? seriesInfo.season : null);
+        const episode = typeof activeVideo?.episode === 'number' ? activeVideo.episode : (typeof seriesInfo?.episode === 'number' ? seriesInfo.episode : null);
+        const episodeTitle = (typeof activeVideo?.title === 'string' && activeVideo.title.trim()) ||
+            (typeof activeVideo?.name === 'string' && activeVideo.name.trim()) ||
+            null;
+        if (season !== null && episode !== null) {
+            return episodeTitle && episodeTitle !== primaryTitle ?
+                `S${season} E${episode} \u2022 ${episodeTitle}`
+                :
+                `S${season} E${episode}`;
+        }
+        if (episodeTitle && episodeTitle !== primaryTitle) {
+            return episodeTitle;
+        }
+        return null;
+    }, [activeVideo, seriesInfo, primaryTitle]);
+
+    const yearLine = React.useMemo(() => {
+        const directYear = getReleaseYear(activeVideo?.released) || getReleaseYear(metaContent?.released);
+        if (directYear) {
+            return directYear;
+        }
+        const releaseInfo = (typeof activeVideo?.releaseInfo === 'string' && activeVideo.releaseInfo.trim()) ||
+            (typeof metaContent?.releaseInfo === 'string' && metaContent.releaseInfo.trim()) ||
+            null;
+        if (!releaseInfo) {
+            return null;
+        }
+        const yearMatch = releaseInfo.match(/\b\d{4}\b/);
+        return yearMatch ? yearMatch[0] : releaseInfo;
+    }, [activeVideo, metaContent]);
+
+    const liveMinimum = live && seekable ? liveTiming.start : 0;
+    const liveMaximum = live ? (seekable ? liveTiming.end : 100) : duration;
+    const seekDisabled = !seekable || !Number.isFinite(time) || !Number.isFinite(liveMaximum) || liveMaximum <= liveMinimum;
+    const rawDisplayedTime = previewTime !== null ? previewTime : time;
+    const behindLive = live && seekable && Number.isFinite(rawDisplayedTime) && liveMaximum - rawDisplayedTime > liveTiming.tolerance;
+    const displayedTime = live && !behindLive ? liveMaximum : rawDisplayedTime;
+    const displayedVolume = typeof volume === 'number' && Number.isFinite(volume) ? Math.round(muted ? 0 : volume) : null;
+
+    const onGoLiveClick = React.useCallback(() => {
+        if (seekDisabled) {
+            return;
+        }
+        if (typeof onSeekRequested === 'function') {
+            onSeekRequested(liveMaximum);
+        }
+        if (typeof onPlayRequested === 'function') {
+            onPlayRequested();
+        }
+    }, [seekDisabled, liveMaximum, onSeekRequested, onPlayRequested]);
     const onSubtitlesButtonMouseDown = React.useCallback((event) => {
         event.nativeEvent.subtitlesMenuClosePrevented = true;
     }, []);
@@ -139,20 +222,42 @@ const ControlBar = React.forwardRef(({
     }, []);
     return (
         <div ref={ref} {...props} onTouchStart={props.onMouseOver} onTouchMove={props.onMouseMove} onTouchEnd={onTouchEnd} className={classnames(className, styles['control-bar-container'])}>
+            {
+                primaryTitle || episodeLine || yearLine ?
+                    <div className={styles['meta-container']}>
+                        {
+                            primaryTitle ?
+                                <div className={styles['meta-title']} title={primaryTitle}>{primaryTitle}</div>
+                                :
+                                null
+                        }
+                        {
+                            episodeLine ?
+                                <div className={styles['meta-subtitle']} title={episodeLine}>{episodeLine}</div>
+                                :
+                                null
+                        }
+                        {
+                            yearLine ?
+                                <div className={styles['meta-year']}>{yearLine}</div>
+                                :
+                                null
+                        }
+                    </div>
+                    :
+                    null
+            }
             <SeekBar
                 className={styles['seek-bar']}
                 time={time}
                 duration={duration}
                 buffered={buffered}
                 onSeekRequested={onSeekRequested}
+                onPreviewTimeChange={setPreviewTime}
                 introOutro={introOutro}
-                playbackSpeed={playbackSpeed}
                 live={live}
                 liveTiming={liveTiming}
-                paused={paused}
-                onPlayRequested={onPlayRequested}
                 seekable={seekable}
-                buffering={buffering}
             />
             <div className={styles['control-bar-buttons-container']}>
                 <Button className={classnames(styles['control-bar-button'], { 'disabled': typeof paused !== 'boolean' })} title={paused ? t('PLAYER_PLAY') : t('PLAYER_PAUSE')} tabIndex={-1} onMouseDown={onPlayPauseButtonMouseDown} onClick={onPlayPauseButtonClick}>
@@ -181,16 +286,60 @@ const ControlBar = React.forwardRef(({
                 </Button>
                 {
                     !platform.isMobile ?
-                        <VolumeSlider
-                            className={styles['volume-slider']}
-                            volume={volume}
-                            muted={muted}
-                            onVolumeChangeRequested={onVolumeChangeRequested}
-                        />
+                        <React.Fragment>
+                            <VolumeSlider
+                                className={styles['volume-slider']}
+                                volume={volume}
+                                muted={muted}
+                                onVolumeChangeRequested={onVolumeChangeRequested}
+                            />
+                            {
+                                displayedVolume !== null ?
+                                    <div className={classnames(styles['volume-percentage'], { [styles['muted']]: muted })}>
+                                        {`${displayedVolume}%`}
+                                    </div>
+                                    :
+                                    null
+                            }
+                        </React.Fragment>
                         : null
                 }
                 <div className={styles['spacing']} />
-                <Button className={styles['control-bar-buttons-menu-button']} onClick={onToggleButtonsMenu}>
+                {
+                    live ?
+                        <div className={styles['live-status']}>
+                            {
+                                behindLive ?
+                                    <span className={styles['live-delay']}>{formatLiveDelay(liveMaximum - displayedTime)}</span>
+                                    :
+                                    <div className={classnames(styles['live-badge-layer'], { [styles['at-live']]: paused === false && !buffering })}>
+                                        <div className={styles['live-badge-label']}>{t('PLAYER_LIVE')}</div>
+                                    </div>
+                            }
+                            {
+                                seekable && (behindLive || paused) ?
+                                    <Button className={styles['go-live']} role={'button'} tabIndex={-1} onClick={onGoLiveClick}>
+                                        {t('PLAYER_GO_LIVE', { defaultValue: 'Go live' })}
+                                    </Button>
+                                    :
+                                    null
+                            }
+                        </div>
+                        :
+                        <Button className={styles['time-button']} onClick={toggleRemainingTimeMode} tabIndex={-1}>
+                            <span className={styles['time-current']}>{formatTime(displayedTime)}</span>
+                            <span className={styles['time-separator']}>/</span>
+                            <span className={styles['time-duration']}>
+                                {
+                                    remainingTimeMode && duration !== null && !isNaN(duration) ?
+                                        formatTime((duration - displayedTime) / (playbackSpeed || 1), '-')
+                                        :
+                                        formatTime(duration)
+                                }
+                            </span>
+                        </Button>
+                }
+                <Button className={styles['control-bar-buttons-menu-button']} tabIndex={-1} onClick={onToggleButtonsMenu}>
                     <Icon className={styles['icon']} name={'more-vertical'} />
                 </Button>
                 <div className={classnames(styles['control-bar-buttons-menu-container'], { 'open': buttonsMenuOpen })}>
@@ -251,6 +400,12 @@ ControlBar.propTypes = {
     subtitlesTracks: PropTypes.array,
     audioTracks: PropTypes.array,
     metaItem: PropTypes.object,
+    video: PropTypes.object,
+    seriesInfo: PropTypes.shape({
+        season: PropTypes.number,
+        episode: PropTypes.number,
+    }),
+    title: PropTypes.string,
     nextVideo: PropTypes.object,
     stream: PropTypes.object,
     introOutro: PropTypes.shape({
