@@ -16,12 +16,13 @@ import styles from './SideDrawer.less';
 
 type Props = {
     imdbId?: string,
+    title?: string,
     videos: Video[],
     season: number,
     selected: string | undefined,
 };
 
-const Episodes = ({ imdbId, videos: allVideos, season: initialSeason, selected }: Props) => {
+const Episodes = ({ imdbId, title, videos: allVideos, season: initialSeason, selected }: Props) => {
     const { i18n } = useTranslation();
     const core = useCore();
     const profile = useProfile();
@@ -31,8 +32,10 @@ const Episodes = ({ imdbId, videos: allVideos, season: initialSeason, selected }
     const listRef = useRef<HTMLDivElement>(null);
 
     const { selectedSeason, videos, options } = useSeasons(allVideos, season, null);
-    const fillerEpisodes = useAnimeFillers({
+    const fillers = useAnimeFillers({
         imdbId,
+        title,
+        videos: allVideos,
         season: selectedSeason,
     });
     const seasonWatched = useMemo(() => videos.every((video) => video.watched), [videos]);
@@ -90,7 +93,8 @@ const Episodes = ({ imdbId, videos: allVideos, season: initialSeason, selected }
                             openEpisode={openEpisode}
                             selected={video.id === selected}
                             seasonWatched={seasonWatched}
-                            isFiller={typeof video.episode === 'number' && fillerEpisodes.has(video.episode)}
+                            isFiller={fillers.isFiller(video.season, video.episode)}
+                            isMixed={fillers.isMixed(video.season, video.episode)}
                             onMarkVideoWatched={onMarkVideoWatched}
                             onMarkSeasonWatched={onMarkSeasonWatched}
                         />

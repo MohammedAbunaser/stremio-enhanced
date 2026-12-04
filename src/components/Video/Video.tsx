@@ -24,6 +24,7 @@ type Props = {
     selected: boolean,
     seasonWatched: boolean,
     isFiller?: boolean,
+    isMixed?: boolean,
     minutesLeft?: number | null,
     onSelect?: () => void,
     onMarkVideoWatched: (video: Pick<Video, 'id' | 'released'>, watched: boolean) => void,
@@ -40,17 +41,18 @@ const renderThumbnailFallback = () => (
     </div>
 );
 
-const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seasonWatched, isFiller = false, minutesLeft = null, onSelect, onMarkVideoWatched, onMarkSeasonWatched }: Props) => {
+const Video = ({ video, releasedLabel, hideSpoilers, openEpisode, selected, seasonWatched, isFiller = false, isMixed: isMixedProp = false, minutesLeft = null, onSelect, onMarkVideoWatched, onMarkSeasonWatched }: Props) => {
     const { t } = useTranslation();
     const { open, closeMenu, labelProps, menuProps } = useRowMenu();
     const rowRef = useRef<HTMLDivElement>(null);
 
     const { id, title, thumbnail, season, episode, released, upcoming, watched, progress, scheduled, deepLinks } = video;
-    const { cleanTitle, isFiller: hasFillerTag, isMixed, isRecap } = useMemo(
+    const { cleanTitle, isFiller: hasFillerTag, isMixed: hasMixedTag, isRecap } = useMemo(
         () => parseEpisodeTags(title),
         [title]
     );
     const showFiller = isFiller || hasFillerTag;
+    const isMixed = !showFiller && (isMixedProp || hasMixedTag);
     const displayTitle = cleanTitle.length > 0 ? cleanTitle : id;
     const buttonTitle = cleanTitle.length > 0 ? cleanTitle : title;
     const hasProgress = typeof progress === 'number' && progress > 0;

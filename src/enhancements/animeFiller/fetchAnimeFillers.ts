@@ -2,7 +2,7 @@
 
 import { resolveMalId } from '../skipSegments/segmentMatcher.ts';
 
-export const FILLER_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_cache_v1';
+export const FILLER_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_cache_v2';
 const FILLER_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FILLER_CACHE_ENTRIES = 500;
 const FETCH_TIMEOUT_MS = 10000;
@@ -256,3 +256,121 @@ export const fetchAnimeFillerEpisodes = async (
 };
 
 export default fetchAnimeFillerEpisodes;
+
+export type AnimeFillerData = {
+    filler: number[];
+    mixed: number[];
+};
+
+export const FILLER_DATA_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_data_v2';
+const FILLER_DATA_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const HELPER_FILLERS_TIMEOUT_MS = 8000;
+
+type FillerDataCacheMap = Record<string, { timestamp: number; filler: number[]; mixed: number[] }>;
+
+const readFillerDataCache = (): FillerDataCacheMap => {
+    const storage = getStorage();
+    if (!storage) {
+        return {};
+    }
+    try {
+        const parsed = JSON.parse(storage.getItem(FILLER_DATA_CACHE_STORAGE_KEY) ?? '{}');
+        if (!isPlainObject(parsed)) {
+            return {};
+        }
+        const now = Date.now();
+        const valid: FillerDataCacheMap = {};
+        for (const [key, entry] of Object.entries(parsed)) {
+            if (
+                isPlainObject(entry) &&
+                typeof entry.timestamp === 'number' &&
+                now - entry.timestamp < FILLER_DATA_CACHE_TTL_MS
+            ) {
+                valid[key] = {
+                    timestamp: entry.timestamp,
+                    filler: sanitizeEpisodes(entry.filler),
+                    mixed: sanitizeEpisodes(entry.mixed),
+                };
+            }
+        }
+        return valid;
+    } catch {
+        return {};
+    }
+};
+
+const writeFillerDataCacheEntry = (key: string, data: AnimeFillerData): void => {
+    const storage = getStorage();
+    if (!storage) {
+        return;
+    }
+    try {
+        const cache = readFillerDataCache();
+        cache[key] = { timestamp: Date.now(), filler: data.filler, mixed: data.mixed };
+        const keys = Object.keys(cache);
+        if (keys.length > MAX_FILLER_CACHE_ENTRIES) {
+            keys.sort((a, b) => cache[a].timestamp - cache[b].timestamp);
+            for (let i = 0; i < keys.length - MAX_FILLER_CACHE_ENTRIES; i++) {
+                delete cache[keys[i]];
+            }
+        }
+        storage.setItem(FILLER_DATA_CACHE_STORAGE_KEY, JSON.stringify(cache));
+    } catch {
+        // Ignore storage quota or security errors.
+    }
+};
+
+export type FetchAnimeFillerDataArgs = {
+    title?: string | null;
+    imdbId?: string | null;
+    season?: number;
+    helperUrl?: string | null;
+    signal?: AbortSignal;
+};
+
+/**
+ * Primary source: the local helper's /fillers route (animefillerlist.com, supports Filler + Mixed).
+ * Fallback: Jikan (filler only). Misses are never cached so transient failures retry on next load.
+ */
+export const fetchAnimeFillerData = async ({
+    title,
+    imdbId,
+    season,
+    helperUrl,
+    signal,
+}: FetchAnimeFillerDataArgs): Promise<AnimeFillerData> => {
+    const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+    const cacheKey = trimmedTitle.toLowerCase();
+
+    if (trimmedTitle && !signal?.aborted) {
+        const cached = readFillerDataCache()[cacheKey];
+        if (cached) {
+            return { filler: cached.filler, mixed: cached.mixed };
+        }
+
+        const base = typeof helperUrl === 'string' ? helperUrl.trim().replace(/\/+$/, '') : '';
+        if (base) {
+            const res = await fetchJsonWithTimeout(
+                `${base}/fillers?title=${encodeURIComponent(trimmedTitle)}`,
+                HELPER_FILLERS_TIMEOUT_MS,
+                signal
+            );
+            if (res?.ok && isPlainObject(res.data) && res.data.ok === true) {
+                const data: AnimeFillerData = {
+                    filler: sanitizeEpisodes(res.data.filler),
+                    mixed: sanitizeEpisodes(res.data.mixed),
+                };
+                if (!signal?.aborted) {
+                    writeFillerDataCacheEntry(cacheKey, data);
+                }
+                return data;
+            }
+        }
+    }
+
+    if (signal?.aborted || !imdbId) {
+        return { filler: [], mixed: [] };
+    }
+    const filler = await fetchAnimeFillerEpisodes(imdbId, season, signal);
+    return { filler, mixed: [] };
+};

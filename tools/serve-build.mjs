@@ -4,6 +4,52 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { normalizeAssSubtitle, pickTextSubtitleStream } from './assNormalize.mjs';
+import { parseAnimeFillerListHtml, slugifyShowTitle } from './animeFillerList.mjs';
+
+const FILLER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const fillerCache = new Map();
+
+const fetchFillerSlug = async (slug) => {
+    const res = await fetch(`https://www.animefillerlist.com/shows/${slug}`, {
+        signal: AbortSignal.timeout(6000),
+        headers: { 'User-Agent': 'Mozilla/5.0 StremioNuvioEdition' },
+    });
+    if (!res.ok) {
+        return null;
+    }
+    return parseAnimeFillerListHtml(await res.text());
+};
+
+const lookupFillers = async (title) => {
+    const baseSlug = slugifyShowTitle(title);
+    if (!baseSlug) {
+        return { ok: false, filler: [], mixed: [] };
+    }
+    const cached = fillerCache.get(baseSlug);
+    if (cached && Date.now() - cached.at < FILLER_CACHE_TTL_MS) {
+        return cached.data;
+    }
+    const candidates = [baseSlug];
+    const noSubtitle = slugifyShowTitle(String(title).split(/[:\-–]/)[0]);
+    if (noSubtitle && noSubtitle !== baseSlug) {
+        candidates.push(noSubtitle);
+    }
+    let data = { ok: false, filler: [], mixed: [] };
+    for (const slug of candidates) {
+        try {
+            const parsed = await fetchFillerSlug(slug);
+            if (parsed) {
+                data = { ok: true, ...parsed };
+                break;
+            }
+        } catch {
+            // try next candidate
+        }
+    }
+    // Cache hits for 6h; misses only briefly so transient failures retry soon.
+    fillerCache.set(baseSlug, { at: data.ok ? Date.now() : Date.now() - FILLER_CACHE_TTL_MS + 60_000, data });
+    return data;
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.resolve(__dirname, '..', 'build');
@@ -725,6 +771,16 @@ const proxyServer = http.createServer(async (req, res) => {
 
     if (parsedUrl && req.method === 'GET' && parsedUrl.pathname === '/health') {
         sendJson(req, res, 200, { ok: true, engine: 'ffmpeg-cuealign' });
+        return;
+    }
+
+    if (parsedUrl && req.method === 'GET' && parsedUrl.pathname === '/fillers') {
+        const title = parsedUrl.searchParams.get('title') || '';
+        try {
+            sendJson(req, res, 200, await lookupFillers(title));
+        } catch {
+            sendJson(req, res, 200, { ok: false, filler: [], mixed: [] });
+        }
         return;
     }
 

@@ -83,8 +83,10 @@ const Videos = ({
     const seasonWatched = useMemo(() => videos.every((video) => video.watched), [videos]);
 
     const ready = metaItem !== null && !error && videos.length > 0;
-    const fillerEpisodes = useAnimeFillers({
+    const fillers = useAnimeFillers({
         imdbId: metaItem?.id,
+        title: metaItem?.name,
+        videos: metaItem?.videos,
         season: selectedSeason,
         enabled: ready && !hidden,
     });
@@ -149,7 +151,8 @@ const Videos = ({
                             openEpisode={openEpisode}
                             selected={video.id === libraryItem?.state.video_id}
                             seasonWatched={seasonWatched}
-                            isFiller={typeof video.episode === 'number' && fillerEpisodes.has(video.episode)}
+                            isFiller={fillers.isFiller(video.season, video.episode)}
+                            isMixed={fillers.isMixed(video.season, video.episode)}
                             minutesLeft={getMinutesLeft(libraryItem, video.id)}
                             onSelect={onSelectVideo}
                             onMarkVideoWatched={onMarkVideoWatched}

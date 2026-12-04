@@ -10,8 +10,10 @@ const styles = require('./styles');
 
 const VideosMenu = ({ className, metaItem, seriesInfo }) => {
     const core = useCore();
-    const fillerEpisodes = useAnimeFillers({
+    const fillers = useAnimeFillers({
         imdbId: metaItem && metaItem.id,
+        title: metaItem && metaItem.name,
+        videos: metaItem && metaItem.videos,
         season: seriesInfo && typeof seriesInfo.season === 'number' ? seriesInfo.season : undefined,
     });
 
@@ -52,7 +54,8 @@ const VideosMenu = ({ className, metaItem, seriesInfo }) => {
                         progress={video.progress}
                         deepLinks={video.deepLinks}
                         scheduled={video.scheduled}
-                        isFiller={typeof video.episode === 'number' && fillerEpisodes.has(video.episode)}
+                        isFiller={fillers.isFiller(video.season, video.episode)}
+                        isMixed={fillers.isMixed(video.season, video.episode)}
                         onMarkVideoAsWatched={onMarkVideoAsWatched}
                     />
                 ))
