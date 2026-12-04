@@ -15,7 +15,8 @@ type BooleanNuvioSettingKey =
     | 'autoSyncSubtitles'
     | 'suppressSubtitlesLoadedToast'
     | 'enableNextEpisodePreload'
-    | 'showAnimeFillerBadges';
+    | 'showAnimeFillerBadges'
+    | 'showContentAdvisory';
 
 type SkipSegmentSettingKey = keyof SkipSegmentsSettings;
 
@@ -59,6 +60,12 @@ const NUVIO_TOGGLES: { rowId: string, key: BooleanNuvioSettingKey, labelKey: str
         key: 'showAnimeFillerBadges',
         labelKey: 'NUVIO_ANIME_FILLER_BADGES',
         defaultLabel: 'Anime Filler Badges',
+    },
+    {
+        rowId: 'nuvioContentAdvisory',
+        key: 'showContentAdvisory',
+        labelKey: 'NUVIO_CONTENT_ADVISORY',
+        defaultLabel: 'Content Advisory Overlay (Netflix-style)',
     },
 ];
 

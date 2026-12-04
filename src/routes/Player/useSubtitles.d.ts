@@ -72,6 +72,7 @@ type UseSubtitlesArgs = {
     toggleSubtitlesMenu: () => void,
     closeButtonsMenu: () => void,
     openLiveSyncMenu: () => void,
+    onCaptionsToggle?: (enabled: boolean) => void,
 };
 
 type SubtitlesMenuProps = {

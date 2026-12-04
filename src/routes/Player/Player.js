@@ -43,6 +43,9 @@ const styles = require('./styles');
 const Video = require('./Video');
 const { default: Indicator } = require('./Indicator/Indicator');
 const { default: SpeedPill } = require('stremio/enhancements/speedPill/SpeedPill');
+const { default: ActionHud } = require('stremio/enhancements/actionHud/ActionHud');
+const { default: ContentAdvisory } = require('stremio/enhancements/contentAdvisory/ContentAdvisory');
+const { useContentAdvisory } = require('stremio/enhancements/contentAdvisory/useContentAdvisory');
 const { useSkipSegments } = require('stremio/enhancements/skipSegments/useSkipSegments');
 const { useNextEpisodePreload } = require('stremio/enhancements/nextEpisode/useNextEpisodePreload');
 const { matchBingeStream, buildAddonStreamUrl, buildPlayerRoutePath } = require('stremio/enhancements/bingeSync/matchBingeStream');
@@ -290,6 +293,19 @@ const Player = () => {
         metaItem: metaItemContent,
     });
 
+    const [actionHudEvent, setActionHudEvent] = React.useState(null);
+    const actionHudIdRef = React.useRef(0);
+    const triggerActionHud = React.useCallback((type) => {
+        actionHudIdRef.current += 1;
+        setActionHudEvent({
+            id: actionHudIdRef.current,
+            type,
+        });
+    }, []);
+    const onCaptionsToggle = React.useCallback((enabled) => {
+        triggerActionHud(enabled ? 'captions-on' : 'captions-off');
+    }, [triggerActionHud]);
+
     const {
         streamSubtitles,
         allSubtitleTracks,
@@ -308,6 +324,7 @@ const Player = () => {
         toggleSubtitlesMenu,
         closeButtonsMenu,
         openLiveSyncMenu,
+        onCaptionsToggle,
     });
 
     const playingOnExternalDevice = React.useRef(false);
@@ -340,6 +357,20 @@ const Player = () => {
     const activeStreamType = urlParams.type ?? metaItemContent?.type ?? null;
     const activeMetaTransportUrl = urlParams.metaTransportUrl ?? player.selected?.metaRequest?.base ?? null;
     const activeMetaId = urlParams.id ?? metaItemContent?.id ?? null;
+    const metaGenres = React.useMemo(() => {
+        if (!metaItemContent) {
+            return [];
+        }
+        if (Array.isArray(metaItemContent.genres) && metaItemContent.genres.length > 0) {
+            return metaItemContent.genres;
+        }
+        if (Array.isArray(metaItemContent.links)) {
+            return metaItemContent.links
+                .filter((link) => link?.category === 'Genres' && typeof link?.name === 'string')
+                .map((link) => link.name);
+        }
+        return [];
+    }, [metaItemContent]);
 
     const currentStreamRef = React.useRef(video.state.stream);
     currentStreamRef.current = video.state.stream;
@@ -349,6 +380,7 @@ const Player = () => {
     const navigatingNextRef = React.useRef(false);
 
     React.useEffect(() => {
+        setActionHudEvent(null);
         navigatingNextRef.current = false;
         preloadedNextBingeRef.current = null;
         if (pendingBingeResolveRef.current) {
@@ -539,13 +571,20 @@ const Player = () => {
     }, []);
 
     const onPauseRequestedDebounced = React.useCallback(debounce(onPauseRequested, 200), []);
+    const setVideoMuted = video.setMuted;
     const onMuteRequested = React.useCallback(() => {
-        video.setMuted(true);
-    }, []);
+        setVideoMuted(true);
+        if (currentStreamRef.current !== null) {
+            triggerActionHud('muted');
+        }
+    }, [setVideoMuted, triggerActionHud]);
 
     const onUnmuteRequested = React.useCallback(() => {
-        video.setMuted(false);
-    }, []);
+        setVideoMuted(false);
+        if (currentStreamRef.current !== null) {
+            triggerActionHud('unmuted');
+        }
+    }, [setVideoMuted, triggerActionHud]);
 
     const onVolumeChangeRequested = React.useCallback((volume) => {
         video.setVolume(volume);
@@ -793,6 +832,20 @@ const Player = () => {
 
     const [torrentMetadataTimedOutFor, setTorrentMetadataTimedOutFor] = React.useState(null);
     const torrentMetadataTimedOut = torrentMetadataTimedOutFor === player.selected;
+    const {
+        activeAdvisory,
+        clearActiveAdvisory,
+    } = useContentAdvisory({
+        streamKey: video.state.stream,
+        type: activeStreamType,
+        imdbId: activeMetaId,
+        metaGenres,
+        currentTimeMs: video.state.time,
+        loaded: video.state.loaded,
+        paused: video.state.paused,
+        hasError: error !== null,
+        disabled: isEpg,
+    });
     const waitingForTorrentEpisode = !torrentMetadataTimedOut && player.metaItem?.type === 'Loading' &&
         !casting && streamingServer.baseUrl !== null &&
         player.selected?.streamRequest?.path?.type === 'series' &&
@@ -1446,6 +1499,17 @@ const Player = () => {
                 disabled={subtitlesMenuOpen || speedMenuOpen}
             />
             <SpeedPill speed={playbackSpeedHold.holdingSpeed} />
+            <ActionHud event={actionHudEvent} />
+            {
+                activeAdvisory !== null ?
+                    <ContentAdvisory
+                        key={activeAdvisory.id}
+                        data={activeAdvisory.data}
+                        onExited={clearActiveAdvisory}
+                    />
+                    :
+                    null
+            }
             {
                 nextVideoPopupVisible ?
                     <NextVideoPopup

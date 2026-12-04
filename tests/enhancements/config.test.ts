@@ -59,6 +59,7 @@ describe('enhancements/config', () => {
         assert.deepEqual(settings, DEFAULT_SETTINGS);
         assert.equal(getSetting('preferOriginalAudio'), true);
         assert.equal(getSetting('showAnimeFillerBadges'), true);
+        assert.equal(getSetting('showContentAdvisory'), true);
         assert.equal(getSetting('playerAccentColor'), '#ffffff');
         assert.equal(getSetting('autoSyncHelperUrl'), 'http://127.0.0.1:11471');
         assert.deepEqual(getSetting('allowedSubtitleLanguages'), ['eng', 'en', 'ara', 'ar']);

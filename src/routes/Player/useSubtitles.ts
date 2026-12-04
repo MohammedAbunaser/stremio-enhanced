@@ -303,6 +303,7 @@ const useSubtitles = ({
     toggleSubtitlesMenu,
     closeButtonsMenu,
     openLiveSyncMenu,
+    onCaptionsToggle,
 }: UseSubtitlesArgs): UseSubtitlesResult => {
     const { t } = useTranslation();
     const { setSubtitlesTrack, setExtraSubtitlesTrack, setSubtitlesDelay, setSubtitlesSize, setSubtitlesOffset } = video;
@@ -860,6 +861,7 @@ const useSubtitles = ({
 
         if (subtitlesEnabled) {
             disableSubtitles();
+            onCaptionsToggle?.(false);
             return;
         }
 
@@ -880,10 +882,12 @@ const useSubtitles = ({
             selectEmbeddedTrack(bestCandidate.track)
             :
             selectExtraTrack(bestCandidate.track);
+        onCaptionsToggle?.(true);
     }, [
         disableSubtitles,
         filteredExtraSubtitlesTracks,
         filteredSubtitlesTracks,
+        onCaptionsToggle,
         player.streamState,
         selectEmbeddedTrack,
         selectExtraTrack,
