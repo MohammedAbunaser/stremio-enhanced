@@ -15,23 +15,39 @@
     align-items: center;
     justify-content: center;
     height: 3.5rem;
-    padding: 1rem;
-    border-radius: 1.75rem;
-    color: var(--foreground-color-primary);
-    background-color: var(--modal-background-color);
-    box-shadow: 0 1.35rem 2.7rem @color-background-dark5-40,
-        0 1.1rem 0.85rem @color-background-dark5-20;
-    backdrop-filter: blur(15px);
+    padding: 0 1.4rem;
+    border-radius: 999px;
+    color: rgba(255, 255, 255, 0.95);
+    background: linear-gradient(180deg, rgba(16, 16, 24, 0.78) 0%, rgba(10, 10, 16, 0.9) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    transition: background 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 
-    &:hover {
-        outline: var(--focus-outline-size) solid var(--accent-background-color);
-        background-color: transparent;
+    &:hover,
+    &:focus-visible {
+        background: linear-gradient(90deg, rgba(124, 58, 237, 0.92) 0%, rgba(168, 85, 247, 0.92) 100%);
+        border-color: rgba(255, 255, 255, 0.25);
+        box-shadow: 0 10px 28px rgba(124, 58, 237, 0.4);
+        transform: translateY(-1px);
     }
 
     .icon {
         width: 1.5rem;
         height: 1.5rem;
         margin-right: 0.5rem;
-        fill: var(--foreground-color-primary);
+        fill: rgba(255, 255, 255, 0.95);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .intro-outro-button {
+        transition: none;
+
+        &:hover,
+        &:focus-visible {
+            transform: none;
+        }
     }
 }

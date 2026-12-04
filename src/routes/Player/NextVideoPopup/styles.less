@@ -7,6 +7,12 @@
     flex-direction: row;
     width: 38rem;
     min-height: 13rem;
+    border-radius: 1.25rem;
+    background: linear-gradient(180deg, rgba(16, 16, 24, 0.82) 0%, rgba(10, 10, 16, 0.92) 100%);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     animation: slide-fade-in 0.5s ease-in;
 
     @keyframes slide-fade-in {
@@ -26,7 +32,7 @@
         display: flex;
         justify-content: center;
         align-items: center;
-        background-color: var(--surface-background-color);
+        background-color: rgba(255, 255, 255, 0.05);
 
         .poster-image {
             flex: none;
@@ -66,7 +72,7 @@
                 align-self: stretch;
                 max-height: 2.4em;
                 font-weight: 700;
-                color: var(--accent-background-color);
+                color: #c084fc;
 
                 .label {
                     color: var(--accent-foreground-color);
@@ -98,22 +104,27 @@
                 gap: 1rem;
                 height: 3.5rem;
                 padding: 0 1rem;
-                border-radius: 1.75rem;
+                border-radius: 999px;
+                transition: background 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease, opacity 150ms ease, filter 150ms ease;
 
                 &.play-button {
-                    background-color: var(--accent-background-color);
+                    background: linear-gradient(90deg, #7c3aed 0%, #a855f7 100%);
+                    box-shadow: 0 4px 16px rgba(124, 58, 237, 0.35);
 
                     .icon {
-                        color: var(--foreground-color-primary);
+                        color: #ffffff;
                     }
 
                     .label {
-                        color: var(--foreground-color-primary);
+                        color: #ffffff;
                     }
 
-                    &:hover {
-                        outline: var(--focus-outline-size) solid var(--accent-background-color);
-                        background-color: transparent;
+                    &:hover,
+                    &:focus-visible {
+                        background: linear-gradient(90deg, #7c3aed 0%, #a855f7 100%);
+                        filter: brightness(1.08);
+                        box-shadow: 0 6px 20px rgba(168, 85, 247, 0.5);
+                        transform: translateY(-1px);
                     }
                 }
 
@@ -133,11 +144,20 @@
                 }
 
                 &.dismiss {
-                    opacity: 0.6;
+                    background-color: rgba(255, 255, 255, 0.06);
+                    border: 1px solid rgba(255, 255, 255, 0.12);
+                    opacity: 0.85;
+
+                    &:hover,
+                    &:focus {
+                        background-color: rgba(255, 255, 255, 0.14);
+                        border-color: rgba(255, 255, 255, 0.2);
+                        opacity: 1;
+                    }
                 }
 
                 &:hover, &:focus {
-                    background-color: var(--surface-background-color);
+                    background-color: rgba(255, 255, 255, 0.10);
                 }
             }
         }
@@ -159,6 +179,25 @@
     
                     .label {
                         display: none;
+                    }
+                }
+            }
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .next-video-popup-container {
+        animation: none;
+
+        .info-container {
+            .buttons-container {
+                .button-container {
+                    transition: none;
+
+                    &.play-button:hover,
+                    &.play-button:focus-visible {
+                        transform: none;
                     }
                 }
             }

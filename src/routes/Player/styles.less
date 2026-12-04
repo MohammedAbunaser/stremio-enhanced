@@ -84,17 +84,17 @@ html:not(.active-slider-within) {
             right: var(--safe-area-inset-right);
             top: initial;
             overflow: visible;
-            padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom));
+            padding-bottom: var(--safe-area-inset-bottom);
 
             &::before {
                 position: absolute;
                 right: 0;
                 bottom: 0;
                 left: 0;
-                height: 10rem;
+                height: 12rem;
                 z-index: -1;
                 content: "";
-                background: linear-gradient(to top, rgba(0, 0, 0, 0.35) 0%, transparent 100%);
+                background: linear-gradient(to top, rgba(6, 6, 12, 0.55) 0%, rgba(6, 6, 12, 0.18) 55%, transparent 100%);
                 pointer-events: none;
             }
         }
@@ -103,23 +103,25 @@ html:not(.active-slider-within) {
             top: initial;
             left: 0;
             right: 0;
-            bottom: 10rem;
+            bottom: 10.5rem;
         }
 
         &.menu-layer, &.intro-outro-layer {
             top: initial;
             left: initial;
             right: calc(4rem + var(--safe-area-inset-right));
-            bottom: calc(7.5rem + var(--safe-area-inset-bottom));
+            bottom: calc(8.75rem + var(--safe-area-inset-bottom));
         }
 
         &.menu-layer {
-            max-height: calc(100% - 13rem - var(--safe-area-inset-bottom));
+            max-height: calc(100% - 14rem - var(--safe-area-inset-bottom));
             max-width: calc(100% - 4rem - var(--safe-area-inset-left) - var(--safe-area-inset-right));
-            border-radius: var(--border-radius);
-            background-color: var(--modal-background-color);
-            box-shadow: 0 0 2.7rem var(--drop-shadow-color);
-            backdrop-filter: blur(15px);
+            border-radius: 1.25rem;
+            background: linear-gradient(180deg, rgba(16, 16, 24, 0.82) 0%, rgba(10, 10, 16, 0.92) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(18px) saturate(140%);
+            -webkit-backdrop-filter: blur(18px) saturate(140%);
             overflow: auto;
         }
 
@@ -148,6 +150,16 @@ html:not(.active-slider-within) {
             &.menu-layer, &.intro-outro-layer {
                 right: 2.5rem;
                 bottom: calc(11rem + var(--safe-area-inset-bottom));
+            }
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html:not(.active-slider-within) {
+        .player-container.overlayHidden {
+            .nav-bar-layer:not(:focus-within), .control-bar-layer, .menu-layer, .side-drawer-button-layer {
+                transition: none;
             }
         }
     }

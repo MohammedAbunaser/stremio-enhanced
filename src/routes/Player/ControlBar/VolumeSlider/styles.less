@@ -8,37 +8,56 @@
 
 .volume-slider:not(:global(.disabled)) {
     .slider-track {
-        background-color: var(--surface-background-color);
+        background-color: rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
         opacity: 1;
+        transition: height 150ms ease, background-color 150ms ease;
     }
 
     .slider-track-after {
-        background-color: var(--player-foreground-color);
+        background: linear-gradient(90deg, #7c3aed 0%, #a855f7 100%);
+        border-radius: 999px;
+        box-shadow: 0 0 10px rgba(168, 85, 247, 0.45);
+        transition: height 150ms ease;
     }
 
     .slider-thumb {
-        background-color: var(--player-foreground-color);
-        transition: transform 150ms ease;
-
-        &:after {
-            content: "";
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            border-radius: 100%;
-            box-shadow: 0 0 0 0.25rem white inset;
-        }
+        background-color: #ffffff;
+        border-radius: 999px;
+        box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.25), 0 2px 6px rgba(0, 0, 0, 0.4);
+        transition: transform 150ms ease, box-shadow 150ms ease;
     }
 
     &:hover, &:global(.active) {
+        --track-size: 6px;
+
+        .slider-track {
+            background-color: rgba(255, 255, 255, 0.24);
+        }
+
         .slider-track-after {
-            background-color: var(--player-foreground-color);
+            background: linear-gradient(90deg, #7c3aed 0%, #a855f7 100%);
         }
 
         .slider-thumb {
-            transform: translateX(-50%) scale(1.2);
+            transform: translateX(-50%) scale(1.22);
+            box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.35), 0 2px 8px rgba(0, 0, 0, 0.45);
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .volume-slider:not(:global(.disabled)) {
+        .slider-track,
+        .slider-track-after,
+        .slider-thumb {
+            transition: none;
+        }
+
+        &:hover, &:global(.active) {
+            .slider-thumb {
+                transform: translateX(-50%);
+            }
         }
     }
 }
