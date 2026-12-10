@@ -2,7 +2,7 @@
 
 <img src="/assets/images/stremio_symbol.png" width="90" alt="Stremio logo">
 
-# Stremio Enhanced (Nuvio Edition)
+# Stremio Enhanced Edition
 
 **A heavily enhanced, performance-optimized fork of [Stremio Web](https://github.com/Stremio/stremio-web)** — featuring Obsidian Glass player UI, multi-provider Intro/Outro skipping, Trakt/TMDB/MDBList integrations, automatic subtitle sync & RTL fixes, color-coded content advisories, anime filler badges, disk/buffer caching, and dramatically faster boot times.
 
