@@ -85,7 +85,7 @@ export const createAnimeFillerLookup = ({
     const fetchFillerSlug = async (slug) => {
         const res = await fetchImpl(`https://www.animefillerlist.com/shows/${slug}`, {
             signal: AbortSignal.timeout(6000),
-            headers: { 'User-Agent': 'Mozilla/5.0 StremioNuvioEdition' },
+            headers: { 'User-Agent': 'Mozilla/5.0 StremioEnhancedEdition' },
         });
         if (!res.ok) {
             return null;

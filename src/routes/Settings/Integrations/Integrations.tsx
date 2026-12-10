@@ -270,7 +270,7 @@ const Integrations = ({ profile, trakt }: Props) => {
                     </Row>
                     <Row
                         rowId={'details-ratings-strip'}
-                        label={'Show Nuvio Ratings on Hero & Details'}
+                        label={'Show Ratings Strip on Hero & Details'}
                         description={'Display inline IMDb, TMDB, Trakt, Letterboxd, Rotten Tomatoes, Metacritic, and MAL ratings on Home Spotlight Hero and Details pages'}
                     >
                         <Toggle

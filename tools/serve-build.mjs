@@ -353,7 +353,7 @@ const webServer = http.createServer(async (req, res) => {
 });
 
 webServer.listen(PORT, '127.0.0.1', () => {
-    console.log(`Stremio Nuvio-Edition UI serving at http://localhost:${webServer.address().port}/`);
+    console.log(`Stremio Enhanced Edition UI serving at http://localhost:${webServer.address().port}/`);
 });
 
 // Zero-copy CORS proxy for local Stremio streaming server (11471 -> 11470) + helper routes

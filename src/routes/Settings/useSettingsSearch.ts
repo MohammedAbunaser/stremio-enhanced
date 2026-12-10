@@ -134,7 +134,7 @@ const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Prof
                 row(PAGES.INTEGRATIONS, 'rpdb-api-key', 'RPDB API Key', 'RatingPosterDB'),
                 row(PAGES.INTEGRATIONS, 'top-posters-api-key', 'Top Posters API Key', 'artwork'),
                 row(PAGES.INTEGRATIONS, 'mdblist-api-key', 'MDBList API Key', 'IMDb Rotten Tomatoes Metacritic Letterboxd'),
-                row(PAGES.INTEGRATIONS, 'details-ratings-strip', 'Show Nuvio Ratings on Hero & Details'),
+                row(PAGES.INTEGRATIONS, 'details-ratings-strip', 'Show Ratings Strip on Hero & Details'),
                 row(PAGES.INTEGRATIONS, 'tmdb-api-key', 'TMDB API Key / Read Access Token', 'Movie Database advisory ratings'),
                 row(PAGES.INTEGRATIONS, 'details-comments-toggle', 'Show Comments & Reviews on Details', 'community'),
                 row(PAGES.INTEGRATIONS, 'skip-aniskip', 'AniSkip (Anime)', 'skip intro provider'),

@@ -35,7 +35,7 @@
 - **Arabic / RTL Punctuation & Encoding Fixes** — fixes pre-flipped leading punctuation (e.g. `.sentence` → `sentence.`), UTF-8 mojibake, and ASS/SSA tofu glyphs & sizing (`tools/assNormalize.mjs`).
 - **Smart Episode Subtitle Filtering** — filters noisy/mismatched subtitle entries and formats track names cleanly.
 
-### 🔗 Nuvio-Style Integrations (`Settings → Integrations`)
+### 🔗 Ratings, Reviews & Account Integrations (`Settings → Integrations`)
 - **Trakt** — scrobbling, library sync, 1–10 interactive rating picker, and community comments/reviews modal (with spoiler veils & posting).
 - **MDBList & TMDB** — borderless multi-source ratings strip (IMDb, TMDB, Rotten Tomatoes, Metacritic, Trakt) displayed cleanly on the Home Spotlight Hero and Details Hero, plus TMDB reviews and metadata enrichment.
 - **Poster Ratings (Optional)** — support for **RPDB** and **Top Posters** API keys (plus optional native glass poster badges, off by default).
