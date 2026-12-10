@@ -64,7 +64,7 @@
 
 ### Install & Run
 ```bash
-git clone -b nuvio-edition https://github.com/MohammedAbunaser/stremio-enhanced.git
+git clone -b enhanced-edition https://github.com/MohammedAbunaser/stremio-enhanced.git
 cd stremio-enhanced
 pnpm install
 pnpm run build
