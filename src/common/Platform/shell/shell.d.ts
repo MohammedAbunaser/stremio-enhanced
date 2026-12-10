@@ -18,12 +18,13 @@ interface Shell {
     state: ShellState,
     on: (name: string, listener: (arg: any) => void) => void;
     off: (name: string, listener: (arg: any) => void) => void;
-    send: (method: string, ...args: (string | number | object)[]) => void;
+    send: (method: string, ...args: (string | number | boolean | object)[]) => void;
 }
 
 type ShellCapabilities = {
     gpuVideoProcessing: boolean;
     nativeAssSubtitles: boolean;
+    idlePlaybackThrottle: boolean;
     cacheDirectoryPicker: boolean;
     nativeInterfaceScale: boolean;
     mpvConfig: boolean;
@@ -35,6 +36,9 @@ type ShellState = {
     version: string | null;
     streamingServerUrl: string | null;
     mpvConfig: string | null;
+    videoAdapters: string[];
+    videoAdapter: string;
+    activeVideoAdapter: string;
     windowClosed: boolean;
     windowHidden: boolean;
 };

@@ -100,6 +100,29 @@ describe('enhancements/config', () => {
         assert.deepEqual(getSettings(), DEFAULT_SETTINGS);
     });
 
+    it('persists the hold-Space speed and play/pause indicator preference', () => {
+        assert.equal(getSetting('holdSpaceSpeed'), 2);
+        assert.equal(getSetting('showPlayPauseHud'), true);
+        setSetting('holdSpaceSpeed', 1.5);
+        setSetting('showPlayPauseHud', false);
+        assert.equal(getSetting('holdSpaceSpeed'), 1.5);
+        assert.equal(getSetting('showPlayPauseHud'), false);
+        memoryStorage.setItem(STORAGE_KEY, JSON.stringify({ holdSpaceSpeed: 99 }));
+        assert.equal(getSetting('holdSpaceSpeed'), 2);
+    });
+
+    it('stores a custom seekbar gradient end without changing the accent and can reset it to automatic', () => {
+        assert.equal(getSetting('seekbarGradientColor'), null);
+        setSetting('playerAccentColor', '#d90b19');
+        setSetting('seekbarGradientColor', '#e24e7c');
+        assert.equal(getSetting('seekbarGradientColor'), '#e24e7c');
+        assert.equal(getSetting('playerAccentColor'), '#d90b19');
+        setSetting('seekbarGradientColor', null);
+        assert.equal(getSetting('seekbarGradientColor'), null);
+        memoryStorage.setItem(STORAGE_KEY, JSON.stringify({ seekbarGradientColor: 'bad CSS' }));
+        assert.equal(getSetting('seekbarGradientColor'), null);
+    });
+
     it('merges partial nested objects while preserving other default flags', () => {
         memoryStorage.setItem(
             STORAGE_KEY,

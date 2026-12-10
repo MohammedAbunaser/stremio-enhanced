@@ -142,6 +142,11 @@ const HeroContent = ({ metaPath, meta, metaItem, placeholder, video, libraryItem
                 ratingInfo={ratingInfo}
                 shareUrl={share?.href ?? null}
                 toggles={!isMobile}
+                imdbId={metaItem.id}
+                mediaType={metaItem.type}
+                season={video?.season ?? null}
+                episode={video?.episode ?? null}
+                title={metaItem.name}
             />
         </Hero>
     );

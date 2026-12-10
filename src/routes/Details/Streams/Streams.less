@@ -113,10 +113,58 @@
         }
     }
 
+    .statistics-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.95rem 1.15rem;
+        border-radius: 12px;
+        background-color: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.075);
+
+        .statistics-body {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+
+        .statistics-title {
+            margin: 0;
+            font-size: 0.9375rem;
+            line-height: 1.35;
+            font-weight: 700;
+            color: var(--foreground-color-primary);
+            white-space: pre-line;
+            overflow-wrap: anywhere;
+        }
+
+        .statistics-description {
+            font-size: 0.8125rem;
+            line-height: 1.45;
+            color: var(--foreground-color-secondary);
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .statistics-addon {
+            flex: none;
+            max-width: 7.5rem;
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: @text-tertiary;
+            text-align: right;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+
     .group {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: 0.5rem;
 
         > * {
             flex: none;

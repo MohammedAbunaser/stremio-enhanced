@@ -40,7 +40,7 @@ const ShortcutsProvider = ({ children, onShortcut }: Props) => {
     const lastRepeatTime = useRef<Map<string, number>>(new Map());
 
     const onKeyDown = useCallback((event: KeyboardEvent) => {
-        const { ctrlKey, shiftKey, altKey, metaKey, key, repeat } = event;
+        const { ctrlKey, shiftKey, altKey, metaKey, repeat } = event;
         if (event.isComposing) return;
         const inputFocused = isInputFocused();
 
@@ -60,7 +60,7 @@ const ShortcutsProvider = ({ children, onShortcut }: Props) => {
                 && (keys.includes('Shift') === shiftKey || (interfaceScale && (keys.includes('+') || keys.includes('0'))))
                 && !altKey
                 && !event.getModifierState('AltGraph');
-            const keyMatched = keys.some((shortcutKey) => (
+            const keyMatched = keys.find((shortcutKey) => (
                 shortcutKey !== 'Ctrl'
                 && shortcutKey !== 'Shift'
                 && shortcutKey !== 'Mod'
@@ -72,9 +72,9 @@ const ShortcutsProvider = ({ children, onShortcut }: Props) => {
                 if (interfaceScale && !keys.includes('0')) event.preventDefault();
                 if (throttled) return;
                 const combo = combos.indexOf(keys);
-                listeners.current.get(name)?.forEach((listener) => listener(combo, key, repeat));
+                listeners.current.get(name)?.forEach((listener) => listener(combo, keyMatched, repeat));
 
-                onShortcut(name as ShortcutName, combo, key);
+                onShortcut(name as ShortcutName, combo, keyMatched);
             }
         }));
     }, [onShortcut]);

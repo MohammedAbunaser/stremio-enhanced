@@ -1,7 +1,9 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
+import { buildSubtitlePreviewStyle } from 'stremio/enhancements/subtitleStyle/applyCustomSubtitleStyle';
 import styles from './SubtitlesPreview.less';
 
 type Props = {
@@ -10,14 +12,14 @@ type Props = {
 
 const SubtitlesPreview = ({ settings }: Props) => {
     const { t } = useTranslation();
+    const [style, setStyle] = useState(() => getSetting('subtitleStyle'));
 
-    const lineStyle = useMemo(() => ({
-        '--size': Math.floor(settings.subtitlesSize / 25),
-        '--outline': settings.subtitlesOutlineColor,
-        color: settings.subtitlesTextColor,
-        backgroundColor: settings.subtitlesBackgroundColor,
-        fontWeight: settings.subtitlesBold ? 'bold' : 'normal',
-    } as React.CSSProperties), [settings.subtitlesSize, settings.subtitlesOutlineColor, settings.subtitlesTextColor, settings.subtitlesBackgroundColor, settings.subtitlesBold]);
+    useEffect(() => subscribeSettings((next) => setStyle(next.subtitleStyle)), []);
+
+    const { lineStyle, arabicFontFamily } = useMemo(
+        () => buildSubtitlePreviewStyle(style, settings),
+        [style, settings.subtitlesSize, settings.subtitlesOutlineColor, settings.subtitlesTextColor, settings.subtitlesBackgroundColor, settings.subtitlesBold]
+    );
 
     return (
         <div className={styles['subtitles-preview']} role={'img'} aria-label={t('SETTINGS_SUBTITLES_PREVIEW')}>
@@ -31,7 +33,10 @@ const SubtitlesPreview = ({ settings }: Props) => {
                 loading={'lazy'}
             />
             <div className={styles['layer']} style={{ bottom: `${settings.subtitlesOffset}%` }}>
-                <span className={styles['line']} style={lineStyle}>{t('SETTINGS_SUBTITLES_PREVIEW_TEXT')}</span>
+                <span className={styles['line']} style={lineStyle}>
+                    {t('SETTINGS_SUBTITLES_PREVIEW_TEXT')}<br />
+                    <bdi lang="ar" dir="rtl" style={{ fontFamily: arabicFontFamily }}>{t('NUVIO_ARABIC_SUBTITLE_PREVIEW', { defaultValue: 'هذه معاينة للترجمة' })}</bdi>
+                </span>
             </div>
         </div>
     );

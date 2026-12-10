@@ -4,6 +4,8 @@
     slider-track: track;
     slider-track-before: track-before;
     slider-track-after: track-after;
+    slider-hover-track: hover-track;
+    slider-marker: marker;
     slider-thumb: thumb;
     slider-intro: intro;
     slider-outro: outro;
@@ -23,7 +25,7 @@
     }
 
     .slider {
-        --track-size: 5px;
+        --track-size: 6px;
         --thumb-size: 11px;
 
         height: 100%;
@@ -48,19 +50,25 @@
         .slider-track-before {
             height: var(--track-size);
             border-radius: 999px;
-            background-color: rgba(255, 255, 255, 0.38);
+            background-color: rgba(255, 255, 255, 0.4);
             transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .slider-track-after {
+            width: var(--mask-width, 0%);
             height: var(--track-size);
-            border-radius: 999px;
-            background: var(--nuvio-accent, #ffffff);
-            box-shadow: 0 0 12px color-mix(in srgb, var(--nuvio-accent, #ffffff) 48%, transparent);
-            filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nuvio-accent, #ffffff) 42%, transparent));
+            border-radius: 999px 0 0 999px;
+            background-color: var(--nuvio-accent, #ffffff);
+            background-image: linear-gradient(90deg, var(--nuvio-accent, #ffffff) 80%,
+                var(--nuvio-seekbar-gradient-end, color-mix(in srgb, var(--nuvio-accent, #ffffff) 78%, #ffffff)));
+            mask-image: none;
+            -webkit-mask-image: none;
+            box-shadow: 0 0 10px color-mix(in srgb, var(--nuvio-accent, #ffffff) 42%, transparent);
             transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
+        .slider-hover-track,
+        .slider-marker,
         .slider-intro,
         .slider-outro {
             transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -87,8 +95,7 @@
             }
 
             .slider-track-after {
-                background: var(--nuvio-accent, #ffffff);
-                filter: drop-shadow(0 0 10px color-mix(in srgb, var(--nuvio-accent, #ffffff) 58%, transparent));
+                box-shadow: 0 0 14px color-mix(in srgb, var(--nuvio-accent, #ffffff) 52%, transparent);
             }
 
             .slider-thumb {
@@ -101,19 +108,20 @@
 
 .seek-tooltip {
     position: fixed;
-    transform: translate(-50%, calc(-100% - 0.5rem));
-    padding: 0.4rem 0.8rem;
-    font-size: 1.05rem;
+    transform: translate(-50%, calc(-100% - 0.1rem));
+    padding: 0.24rem 0.6rem;
+    font-size: 0.85rem;
     font-weight: 600;
+    line-height: 1.15;
     font-variant-numeric: tabular-nums;
     color: var(--player-foreground-color);
     white-space: nowrap;
-    border-radius: 0.65rem;
-    background: linear-gradient(180deg, rgba(16, 16, 24, 0.86) 0%, rgba(10, 10, 16, 0.94) 100%);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    border-radius: 0.5rem;
+    background: linear-gradient(180deg, rgba(16, 16, 24, 0.9) 0%, rgba(10, 10, 16, 0.96) 100%);
+    backdrop-filter: var(--nuvio-blur, blur(16px) saturate(140%));
+    -webkit-backdrop-filter: var(--nuvio-blur, blur(16px) saturate(140%));
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
     pointer-events: none;
 }
 
@@ -128,6 +136,8 @@
         .slider .slider-track,
         .slider .slider-track-before,
         .slider .slider-track-after,
+        .slider .slider-hover-track,
+        .slider .slider-marker,
         .slider .slider-intro,
         .slider .slider-outro,
         .slider .slider-thumb {

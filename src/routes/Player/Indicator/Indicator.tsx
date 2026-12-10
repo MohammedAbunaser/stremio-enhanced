@@ -90,4 +90,4 @@ const Indicator = ({ className, videoState, disabled }: Props) => {
     );
 };
 
-export default Indicator;
+export default React.memo(Indicator);

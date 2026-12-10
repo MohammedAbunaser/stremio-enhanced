@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-type SubtitleTrack = {
+export type SubtitleTrack = {
     id: string,
     lang: string,
     label?: string | null,
@@ -10,12 +10,15 @@ type SubtitleTrack = {
     embedded?: boolean,
     local?: boolean,
     exclusive?: boolean,
+    videoHash?: string,
+    unverifiedEpisode?: boolean,
     ass?: boolean,
+    codec?: string | null,
     format?: string,
     buffer?: ArrayBuffer,
 };
 
-type SubtitleSource = 'embedded' | 'external';
+export type SubtitleSource = 'embedded' | 'external';
 
 type RawSubtitle = {
     startTime: number,
@@ -26,6 +29,7 @@ type RawSubtitle = {
 
 type VideoSubtitleState = {
     stream: unknown | null,
+    videoParams?: { filename?: string | null; hash?: string | null } | null,
     time: number | null,
     subtitlesTracks: SubtitleTrack[],
     selectedSubtitlesTrackId: string | null,
@@ -61,8 +65,11 @@ type VideoController = {
     setSubtitlesBold: (bold: boolean) => void,
 };
 
-type UseSubtitlesArgs = {
+export type UseSubtitlesArgs = {
     player: Player,
+    videoId?: string | null,
+    seriesTitle?: string | null,
+    absoluteEpisode?: number | null,
     video: VideoController,
     settings: Settings,
     streamStateChanged: (state: Partial<StreamState>) => void,
@@ -93,6 +100,7 @@ type SubtitlesMenuProps = {
     autoSyncEnabled: boolean,
     autoSyncStatus: string | null,
     onAutoSyncChanged: (enabled: boolean) => void,
+    onAutoSyncRetry: () => void,
     onSubtitlesTrackSelected: (track: SubtitleTrack | null) => void,
     onExtraSubtitlesTrackSelected: (track: SubtitleTrack | null) => void,
     onSubtitlesOffsetChanged: (offset: number) => void,
@@ -110,7 +118,8 @@ type LiveSyncMenuProps = {
     onDelayChanged: (delay: number) => void,
 };
 
-type UseSubtitlesResult = {
+export type UseSubtitlesResult = {
+    streamUrl: string | null,
     streamSubtitles: SubtitleTrack[],
     allSubtitleTracks: SubtitleTrack[],
     extraSubtitleTracks: SubtitleTrack[],

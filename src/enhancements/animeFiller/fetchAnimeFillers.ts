@@ -1,6 +1,7 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
 import { resolveMalId } from '../skipSegments/segmentMatcher.ts';
+import { createSharedRequest } from '../sharedRequest.ts';
 
 export const FILLER_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_cache_v2';
 const FILLER_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -332,7 +333,8 @@ export type FetchAnimeFillerDataArgs = {
  * Primary source: the local helper's /fillers route (animefillerlist.com, supports Filler + Mixed).
  * Fallback: Jikan (filler only). Misses are never cached so transient failures retry on next load.
  */
-export const fetchAnimeFillerData = async ({
+const requestFillers = createSharedRequest<AnimeFillerData>();
+const loadAnimeFillerData = async ({
     title,
     imdbId,
     season,
@@ -344,7 +346,7 @@ export const fetchAnimeFillerData = async ({
 
     if (trimmedTitle && !signal?.aborted) {
         const cached = readFillerDataCache()[cacheKey];
-        if (cached) {
+        if (cached && (cached.filler.length > 0 || cached.mixed.length > 0)) {
             return { filler: cached.filler, mixed: cached.mixed };
         }
 
@@ -360,10 +362,16 @@ export const fetchAnimeFillerData = async ({
                     filler: sanitizeEpisodes(res.data.filler),
                     mixed: sanitizeEpisodes(res.data.mixed),
                 };
-                if (!signal?.aborted) {
+                // A successfully fetched but empty HTML parse is not proof that
+                // the show has no filler. Continue with Jikan when an IMDb/MAL
+                // mapping is available instead of caching a false negative.
+                if ((data.filler.length > 0 || data.mixed.length > 0) && !signal?.aborted) {
                     writeFillerDataCacheEntry(cacheKey, data);
+                    return data;
                 }
-                return data;
+                if (!imdbId) {
+                    return data;
+                }
             }
         }
     }
@@ -373,4 +381,10 @@ export const fetchAnimeFillerData = async ({
     }
     const filler = await fetchAnimeFillerEpisodes(imdbId, season, signal);
     return { filler, mixed: [] };
+};
+
+export const fetchAnimeFillerData = (args: FetchAnimeFillerDataArgs): Promise<AnimeFillerData> => {
+    const key = JSON.stringify([args.title?.trim().toLowerCase(), args.imdbId?.trim(), args.season, args.helperUrl?.replace(/\/+$/, '')]);
+    return requestFillers(key, (signal) => loadAnimeFillerData({ ...args, signal }), args.signal)
+        .catch(() => ({ filler: [], mixed: [] }));
 };

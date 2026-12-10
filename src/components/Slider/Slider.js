@@ -9,7 +9,7 @@ const useLiveRef = require('stremio/common/useLiveRef');
 const { MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const styles = require('./styles');
 
-const Slider = ({ className, value, buffered, minimumValue, maximumValue, disabled, onSlide, onComplete, audioBoost, introOutro, stepValue }) => {
+const Slider = ({ className, value, buffered, hoverValue, timedMarkers, minimumValue, maximumValue, disabled, onSlide, onComplete, audioBoost, introOutro, stepValue }) => {
     const minimum = minimumValue !== null && !isNaN(minimumValue) ? minimumValue : 0;
     const maximum = maximumValue !== null && !isNaN(maximumValue) ? maximumValue : 100;
     const currentValue = value !== null && !isNaN(value) ? Math.min(maximum, Math.max(minimum, value)) : 0;
@@ -157,6 +157,11 @@ const Slider = ({ className, value, buffered, minimumValue, maximumValue, disabl
 
     const showIntro = hasIntro && Number.isFinite(introFromPosition) && Number.isFinite(introToPosition);
     const showOutro = hasOutro && Number.isFinite(outroFromPosition);
+    const markerPositions = new Set((timedMarkers ?? [])
+        .filter((time) => Number.isFinite(time) && time >= minimum && time < maximum)
+        .map(toPosition));
+    if (showIntro) markerPositions.add(introFromPosition);
+    if (showOutro) markerPositions.add(outroFromPosition);
 
     return (
         <div ref={sliderContainerRef} className={classnames(className, styles['slider-container'], { 'disabled': disabled })} onMouseDown={onMouseDown} onTouchStart={onTouchStart}>
@@ -166,6 +171,11 @@ const Slider = ({ className, value, buffered, minimumValue, maximumValue, disabl
             <div className={styles['layer']}>
                 <div className={styles['track-before']} style={{ width: `calc(100% * ${bufferedPosition})` }} />
             </div>
+            {!disabled && Number.isFinite(hoverValue) && hoverValue > currentValue &&
+                <div className={styles['layer']} aria-hidden="true">
+                    <div className={styles['hover-track']} style={{ width: `${toPosition(hoverValue) * 100}%` }} />
+                </div>
+            }
             <div className={styles['layer']}>
                 <div
                     className={classnames(styles['track-after'], { [styles['audio-boost']]: audioBoost })}
@@ -176,7 +186,6 @@ const Slider = ({ className, value, buffered, minimumValue, maximumValue, disabl
                 showIntro ?
                     <div className={styles['layer']}>
                         <div className={classnames(styles['intro'], { [styles['rounded']]: introFromPosition === 0 })} style={{ marginLeft: `calc(100% * ${introFromPosition})`, width: `calc(100% * (${introToPosition} - ${introFromPosition}))` }} />
-                        <div className={styles['marker']} style={{ '--position': introFromPosition }} />
                     </div>
                     : null
             }
@@ -184,11 +193,17 @@ const Slider = ({ className, value, buffered, minimumValue, maximumValue, disabl
                 showOutro ?
                     <div className={styles['layer']}>
                         <div className={styles['outro']} style={{ marginLeft: `calc(100% * ${outroFromPosition})`, width: `calc(100% * (1 - ${outroFromPosition}))` }} />
-                        <div className={styles['marker']} style={{ '--position': outroFromPosition }} />
                     </div>
                     : null
             }
-            <div className={styles['layer']}>
+            {markerPositions.size > 0 &&
+                <div className={classnames(styles['layer'], styles['markers-layer'])} aria-hidden="true">
+                    {[...markerPositions].map((position) =>
+                        <span key={position} className={styles['marker']} style={{ '--position': position }} />
+                    )}
+                </div>
+            }
+            <div className={classnames(styles['layer'], styles['thumb-layer'])}>
                 <div className={styles['thumb']} style={{ marginLeft: `calc(100% * ${thumbPosition.toFixed(3)})` }} />
             </div>
         </div>
@@ -199,6 +214,8 @@ Slider.propTypes = {
     className: PropTypes.string,
     value: PropTypes.number,
     buffered: PropTypes.number,
+    hoverValue: PropTypes.number,
+    timedMarkers: PropTypes.arrayOf(PropTypes.number),
     minimumValue: PropTypes.number,
     maximumValue: PropTypes.number,
     stepValue: PropTypes.number,

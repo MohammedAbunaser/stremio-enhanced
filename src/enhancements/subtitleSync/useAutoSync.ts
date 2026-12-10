@@ -2,34 +2,25 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSetting, setSetting, subscribeSettings } from '../config.ts';
-import { alignCues, parseSubtitleCues, type Cue } from './cueAlign.ts';
 
-const FETCH_SUBTITLE_TIMEOUT_MS = 4000;
 const HELPER_HEALTH_TIMEOUT_MS = 2000;
-const HELPER_SYNC_TIMEOUT_MS = 12000;
-const MIN_CONFIDENCE = 0.35;
-const MIN_OFFSET_MS = 150;
-const MIN_CUES = 5;
+const HELPER_SYNC_TIMEOUT_MS = 48000;
+const MIN_CONFIDENCE = 0.6;
 
 export type AutoSyncTrack = {
     id: string;
     url?: string | null;
-};
-
-export type AutoSyncPreviewCue = {
-    startTime: number;
-    endTime: number;
+    fallbackUrl?: string | null;
+    label?: string | null;
 };
 
 export type UseAutoSyncArgs = {
     stream: unknown | null;
+    episodeId?: string | null;
     streamUrl?: string | null;
     selectedExtraTrack: AutoSyncTrack | null;
     loadedExtraTrackId?: string | null;
     currentTimeMs?: number | null;
-    extraSubtitlesPreview?: AutoSyncPreviewCue[];
-    referenceCues?: Cue[] | null;
-    referenceTrackUrl?: string | null;
     onDelayChanged: (delayMs: number) => void;
 };
 
@@ -37,6 +28,8 @@ export type UseAutoSyncResult = {
     autoSyncEnabled: boolean;
     setAutoSyncEnabled: (enabled: boolean) => void;
     autoSyncStatus: string | null;
+    cancelAutoSync: () => void;
+    retryAutoSync: () => void;
 };
 
 const formatSyncStatus = (offsetMs: number): string => {
@@ -45,36 +38,12 @@ const formatSyncStatus = (offsetMs: number): string => {
     return `Auto-synced ${sign}${seconds.toFixed(1)}s`;
 };
 
-const previewToCues = (preview?: AutoSyncPreviewCue[] | null): Cue[] => {
-    if (!Array.isArray(preview) || preview.length === 0) {
-        return [];
-    }
-
-    const cues: Cue[] = [];
-    for (const item of preview) {
-        if (
-            typeof item.startTime === 'number' &&
-            typeof item.endTime === 'number' &&
-            Number.isFinite(item.startTime) &&
-            Number.isFinite(item.endTime) &&
-            item.endTime > item.startTime
-        ) {
-            cues.push({
-                startMs: item.startTime,
-                endMs: item.endTime,
-            });
-        }
-    }
-
-    return cues;
-};
-
-const fetchWithTimeout = async (
+const fetchJsonWithTimeout = async (
     url: string,
     init: RequestInit,
     timeoutMs: number,
     outerSignal?: AbortSignal
-): Promise<Response> => {
+): Promise<{ ok: boolean; data: Record<string, unknown> }> => {
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort();
 
@@ -91,10 +60,11 @@ const fetchWithTimeout = async (
     }, timeoutMs);
 
     try {
-        return await fetch(url, {
+        const response = await fetch(url, {
             ...init,
             signal: controller.signal,
         });
+        return { ok: response.ok, data: await response.json() };
     } finally {
         globalThis.clearTimeout(timeoutId);
         if (outerSignal) {
@@ -103,24 +73,13 @@ const fetchWithTimeout = async (
     }
 };
 
-const fetchCuesFromUrl = async (url: string, outerSignal?: AbortSignal): Promise<Cue[]> => {
-    const response = await fetchWithTimeout(url, { method: 'GET' }, FETCH_SUBTITLE_TIMEOUT_MS, outerSignal);
-    if (!response.ok) {
-        return [];
-    }
-    const text = await response.text();
-    return parseSubtitleCues(text);
-};
-
 export const useAutoSync = ({
     stream,
+    episodeId,
     streamUrl = null,
     selectedExtraTrack,
     loadedExtraTrackId,
     currentTimeMs = null,
-    extraSubtitlesPreview,
-    referenceCues = null,
-    referenceTrackUrl = null,
     onDelayChanged,
 }: UseAutoSyncArgs): UseAutoSyncResult => {
     const [autoSyncEnabled, setAutoSyncEnabledState] = useState<boolean>(
@@ -137,13 +96,18 @@ export const useAutoSync = ({
     const currentTimeMsRef = useRef(currentTimeMs);
     currentTimeMsRef.current = currentTimeMs;
 
-    const extraSubtitlesPreviewRef = useRef(extraSubtitlesPreview);
-    extraSubtitlesPreviewRef.current = extraSubtitlesPreview;
-
-    const referenceCuesRef = useRef(referenceCues);
-    referenceCuesRef.current = referenceCues;
-
-    const lastSyncedRef = useRef<{ stream: unknown; trackId: string; streamUrl: string | null } | null>(null);
+    const activeRequest = useRef<AbortController | null>(null);
+    const [retry, setRetry] = useState(0);
+    const ignoredRetry = useRef(0);
+    const syncResults = useRef(new Map<string, Record<string, unknown>>());
+    const [drift, setDrift] = useState<{ offset: number; scale: number; stream: unknown; trackId: string; url: string } | null>(null);
+    const lastAppliedDelay = useRef<number | null>(null);
+    const cancelAutoSync = useCallback(() => {
+        activeRequest.current?.abort();
+        setDrift(null);
+        setAutoSyncStatus(null);
+    }, []);
+    const retryAutoSync = useCallback(() => setRetry((value) => value + 1), []);
 
     useEffect(() => {
         return subscribeSettings((nextSettings) => {
@@ -159,179 +123,118 @@ export const useAutoSync = ({
     const setAutoSyncEnabled = useCallback((value: boolean) => {
         setSetting('autoSyncSubtitles', value);
         if (!value) {
-            lastSyncedRef.current = null;
-            setAutoSyncStatus(null);
+            cancelAutoSync();
         }
-    }, []);
-
-    useEffect(() => {
-        lastSyncedRef.current = null;
-        setAutoSyncStatus(null);
-    }, [stream]);
-
-    useEffect(() => {
-        if (!selectedExtraTrack) {
-            setAutoSyncStatus(null);
-        }
-    }, [selectedExtraTrack]);
+    }, [cancelAutoSync]);
 
     const selectedTrackId = selectedExtraTrack?.id ?? null;
-    const selectedTrackUrl = selectedExtraTrack?.url ?? null;
+    const selectedTrackUrl = selectedExtraTrack?.fallbackUrl ?? selectedExtraTrack?.url ?? null;
+    const addonSynced = /\b(?:auto[- ]synced|pre[- ]synced|synced (?:to|for) (?:this|current) (?:video|stream|release))\b/i
+        .test(selectedExtraTrack?.label ?? '');
     const isTrackLoaded = selectedTrackId !== null && (
         loadedExtraTrackId === undefined || loadedExtraTrackId === selectedTrackId
     );
 
     useEffect(() => {
-        if (!autoSyncEnabled) {
-            lastSyncedRef.current = null;
-            return;
-        }
-        if (stream === null || !selectedTrackId || !isTrackLoaded) {
-            return;
-        }
-
-        const lastSynced = lastSyncedRef.current;
-        if (
-            lastSynced !== null &&
-            lastSynced.stream === stream &&
-            lastSynced.trackId === selectedTrackId &&
-            lastSynced.streamUrl === streamUrl
-        ) {
+        setDrift(null);
+        lastAppliedDelay.current = null;
+        setAutoSyncStatus(null);
+        if (!autoSyncEnabled || stream === null || !selectedTrackId || !isTrackLoaded) return;
+        const manualRetry = retry !== ignoredRetry.current;
+        ignoredRetry.current = retry;
+        if (addonSynced && !manualRetry) {
+            setAutoSyncStatus('Auto-synced by addon');
             return;
         }
 
         const controller = new AbortController();
+        activeRequest.current = controller;
 
         const runSync = async () => {
             try {
-                // Mode 1: In-browser cue alignment when reference cues are available
-                let refCues: Cue[] = Array.isArray(referenceCuesRef.current) ? referenceCuesRef.current : [];
-                if (refCues.length < MIN_CUES && referenceTrackUrl) {
-                    try {
-                        refCues = await fetchCuesFromUrl(referenceTrackUrl, controller.signal);
-                    } catch {
-                        refCues = [];
-                    }
-                }
-
-                if (controller.signal.aborted) {
+                // Only align against subtitles extracted from the active stream.
+                // A different addon track can be from another episode; comparing
+                // timestamp patterns alone can still look "confident" and apply
+                // a very wrong delay. The local helper verifies the reference is
+                // part of the stream currently being played.
+                const trimmedHelperUrl = autoSyncHelperUrl.trim().replace(/\/+$/, '');
+                if (!trimmedHelperUrl || !streamUrl || !selectedTrackUrl) {
+                    setAutoSyncStatus('Auto-sync unavailable for this track');
                     return;
                 }
 
-                if (refCues.length >= MIN_CUES) {
-                    let targetCues: Cue[] = [];
-                    if (selectedTrackUrl) {
-                        try {
-                            targetCues = await fetchCuesFromUrl(selectedTrackUrl, controller.signal);
-                        } catch {
-                            targetCues = [];
+                const cacheKey = JSON.stringify([trimmedHelperUrl, episodeId, streamUrl, selectedTrackUrl]);
+                let syncData = manualRetry ? undefined : syncResults.current.get(cacheKey);
+                if (!syncData) {
+                    setAutoSyncStatus('Syncing…');
+                    const healthRes = await fetchJsonWithTimeout(
+                        `${trimmedHelperUrl}/health`,
+                        { method: 'GET' },
+                        HELPER_HEALTH_TIMEOUT_MS,
+                        controller.signal
+                    );
+
+                    if (!healthRes.ok) {
+                        if (!controller.signal.aborted) {
+                            setAutoSyncStatus('Local sync helper unavailable');
                         }
+                        return;
                     }
-                    if (targetCues.length < MIN_CUES) {
-                        const previewCues = previewToCues(extraSubtitlesPreviewRef.current);
-                        if (previewCues.length > targetCues.length) {
-                            targetCues = previewCues;
+
+                    const healthData = healthRes.data;
+                    if (healthData?.ok !== true || !healthData.engine || healthData.engine === 'none') {
+                        if (!controller.signal.aborted) {
+                            setAutoSyncStatus('Local sync helper unavailable');
                         }
+                        return;
                     }
+
+                    const syncRes = await fetchJsonWithTimeout(
+                        `${trimmedHelperUrl}/sync`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                streamUrl,
+                                subtitleUrl: selectedTrackUrl,
+                            }),
+                        },
+                        HELPER_SYNC_TIMEOUT_MS,
+                        controller.signal
+                    );
 
                     if (controller.signal.aborted) {
                         return;
                     }
 
-                    if (targetCues.length >= MIN_CUES) {
-                        const result = alignCues(refCues, targetCues);
-                        const activeTimeMs =
-                            typeof currentTimeMsRef.current === 'number' &&
-                            Number.isFinite(currentTimeMsRef.current) &&
-                            currentTimeMsRef.current >= 0
-                                ? currentTimeMsRef.current
-                                : 0;
-                        const effectiveOffsetMs =
-                            result.scale !== 1
-                                ? result.offsetMs + activeTimeMs * (result.scale - 1)
-                                : result.offsetMs;
-                        const roundedOffset = Math.round(effectiveOffsetMs);
-                        if (result.confidence >= MIN_CONFIDENCE) {
-                            if (Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
-                                onDelayChangedRef.current(roundedOffset);
-                                setAutoSyncStatus(formatSyncStatus(roundedOffset));
-                            } else {
-                                setAutoSyncStatus('Auto-synced');
-                            }
-                            return;
-                        }
+                    syncData = syncRes.data;
+                    if (!syncRes.ok || syncData.ok !== true) {
+                        const reasons: Record<string, string> = {
+                            no_embedded_subtitles: 'No sync reference. Install ffsubsync for audio sync.',
+                            low_confidence: 'Could not confidently match subtitle timing',
+                            audio_busy: 'Audio sync is busy. Try again shortly.',
+                            unsupported_subtitle: 'This subtitle format could not be synced',
+                        };
+                        setAutoSyncStatus(reasons[String(syncData.reason)] ?? 'Auto-sync unavailable');
+                        return;
                     }
-
-                    setAutoSyncStatus(null);
-                    return;
                 }
 
-                // Mode 2: Optional local helper fallback
-                const trimmedHelperUrl = autoSyncHelperUrl.trim().replace(/\/+$/, '');
-                if (!trimmedHelperUrl || !streamUrl || !selectedTrackUrl) {
-                    setAutoSyncStatus(null);
-                    return;
-                }
-
-                const healthRes = await fetchWithTimeout(
-                    `${trimmedHelperUrl}/health`,
-                    { method: 'GET' },
-                    HELPER_HEALTH_TIMEOUT_MS,
-                    controller.signal
-                );
-
-                if (!healthRes.ok) {
-                    if (!controller.signal.aborted) {
-                        setAutoSyncStatus(null);
-                    }
-                    return;
-                }
-
-                const healthData = (await healthRes.json()) as { ok?: unknown; engine?: unknown };
-                if (healthData?.ok !== true || !healthData.engine || healthData.engine === 'none') {
-                    if (!controller.signal.aborted) {
-                        setAutoSyncStatus(null);
-                    }
-                    return;
-                }
-
-                const syncRes = await fetchWithTimeout(
-                    `${trimmedHelperUrl}/sync`,
-                    {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            streamUrl,
-                            subtitleUrl: selectedTrackUrl,
-                        }),
-                    },
-                    HELPER_SYNC_TIMEOUT_MS,
-                    controller.signal
-                );
-
-                if (controller.signal.aborted) {
-                    return;
-                }
-
-                if (!syncRes.ok) {
-                    setAutoSyncStatus(null);
-                    return;
-                }
-
-                const syncData = (await syncRes.json()) as {
-                    offsetMs?: unknown;
-                    scale?: unknown;
-                    confidence?: unknown;
-                };
                 const confidence =
                     typeof syncData?.confidence === 'number' && Number.isFinite(syncData.confidence)
                         ? syncData.confidence
-                        : 1;
+                        : 0;
                 if (
-                    confidence >= MIN_CONFIDENCE &&
+                    (confidence >= MIN_CONFIDENCE || syncData.source === 'audio') &&
                     typeof syncData?.offsetMs === 'number' &&
                     Number.isFinite(syncData.offsetMs)
                 ) {
+                    const results = syncResults.current;
+                    results.set(cacheKey, syncData);
+                    if (results.size > 12) {
+                        const oldest = results.keys().next().value;
+                        if (oldest !== undefined) results.delete(oldest);
+                    }
                     const activeTimeMs =
                         typeof currentTimeMsRef.current === 'number' &&
                         Number.isFinite(currentTimeMsRef.current) &&
@@ -344,29 +247,23 @@ export const useAutoSync = ({
                         syncData.scale > 0
                             ? syncData.scale
                             : 1;
-                    const effectiveOffsetMs =
-                        scale !== 1
-                            ? syncData.offsetMs + activeTimeMs * (scale - 1)
-                            : syncData.offsetMs;
-                    const roundedOffset = Math.round(effectiveOffsetMs);
-                    if (Math.abs(roundedOffset) >= MIN_OFFSET_MS) {
-                        onDelayChangedRef.current(roundedOffset);
-                        setAutoSyncStatus(formatSyncStatus(roundedOffset));
-                    } else {
-                        setAutoSyncStatus('Auto-synced');
+                    const roundedOffset = Math.round(activeTimeMs - (activeTimeMs - syncData.offsetMs) / scale);
+                    onDelayChangedRef.current(roundedOffset);
+                    lastAppliedDelay.current = roundedOffset;
+                    if (scale !== 1) {
+                        setDrift({ offset: syncData.offsetMs, scale, stream, trackId: selectedTrackId, url: selectedTrackUrl });
                     }
+                    setAutoSyncStatus(syncData.source === 'audio'
+                        ? `${formatSyncStatus(roundedOffset)} · Audio`
+                        : formatSyncStatus(roundedOffset));
                     return;
                 }
 
-                setAutoSyncStatus(null);
+                setAutoSyncStatus('Could not confidently match subtitle timing');
             } catch {
                 // Fail silently when helper or subtitle fetch is unavailable
                 if (!controller.signal.aborted) {
-                    setAutoSyncStatus(null);
-                }
-            } finally {
-                if (!controller.signal.aborted) {
-                    lastSyncedRef.current = { stream, trackId: selectedTrackId, streamUrl };
+                    setAutoSyncStatus('Auto-sync unavailable or timed out');
                 }
             }
         };
@@ -377,20 +274,35 @@ export const useAutoSync = ({
             controller.abort();
         };
     }, [
+        addonSynced,
         autoSyncEnabled,
         autoSyncHelperUrl,
+        episodeId,
         isTrackLoaded,
-        referenceTrackUrl,
+        retry,
         selectedTrackId,
         selectedTrackUrl,
         stream,
         streamUrl,
     ]);
 
+    useEffect(() => {
+        if (!autoSyncEnabled || !drift || drift.url !== selectedTrackUrl ||
+            drift.stream !== stream || drift.trackId !== selectedTrackId ||
+            typeof currentTimeMs !== 'number' || !Number.isFinite(currentTimeMs)) return;
+        const delay = Math.round(currentTimeMs - (currentTimeMs - drift.offset) / drift.scale);
+        if (Math.abs(delay - (lastAppliedDelay.current ?? 0)) >= 100) {
+            lastAppliedDelay.current = delay;
+            onDelayChangedRef.current(delay);
+        }
+    }, [autoSyncEnabled, currentTimeMs, drift, selectedTrackId, selectedTrackUrl, stream]);
+
     return {
         autoSyncEnabled,
         setAutoSyncEnabled,
         autoSyncStatus,
+        cancelAutoSync,
+        retryAutoSync,
     };
 };
 

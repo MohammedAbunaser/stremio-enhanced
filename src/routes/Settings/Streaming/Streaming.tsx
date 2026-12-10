@@ -73,7 +73,12 @@ const Streaming = ({ profile, streamingServer }: Props) => {
                         }
                         {
                             cacheLocationSelect !== null &&
-                                <Row rowId={'drive'} label={t('SETTINGS_CACHING_DRIVE')} control={'wide'}>
+                                <Row
+                                    rowId={'drive'}
+                                    label={t('SETTINGS_CACHING_DRIVE')}
+                                    description={t('NUVIO_CACHE_DRIVE_DESCRIPTION', { defaultValue: 'Torrents and seekable HTTP or HTTPS video use the stremio-cache folder on this drive.' })}
+                                    control={'wide'}
+                                >
                                     <div className={styles['cache-location-control']} title={cacheLocationSelect.title}>
                                         <MultiselectMenu className={'multiselect'} portal={true} {...cacheLocationSelect} />
                                         {cacheLocationError && <div className={styles['cache-location-error']} role={'alert'}>{cacheLocationError}</div>}

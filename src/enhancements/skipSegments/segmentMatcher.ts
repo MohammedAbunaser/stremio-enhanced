@@ -1,7 +1,11 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
 import type { SkipSegmentsSettings } from '../config.ts';
-import type { Cue } from '../subtitleSync/cueAlign.ts';
+
+export type Cue = {
+    startMs: number;
+    endMs: number;
+};
 
 export type SkipSegmentType = 'intro' | 'recap' | 'outro' | 'postCredits';
 
@@ -11,16 +15,21 @@ export type SkipSegment = {
     end: number;
 };
 
+export type MediaChapter = {
+    title?: string | null;
+    time: number;
+};
+
 export type SkipAction = {
     type: SkipSegmentType;
     label: string;
     targetSec: number;
 };
 
-const CACHE_STORAGE_KEY = 'stremio_nuvio_skip_cache_v1';
+const CACHE_STORAGE_KEY = 'stremio_nuvio_skip_cache_v5';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 200;
-export const MAL_CACHE_STORAGE_KEY = 'stremio_nuvio_mal_id_cache_v1';
+export const MAL_CACHE_STORAGE_KEY = 'stremio_nuvio_mal_id_cache_v2';
 const MAL_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_MAL_CACHE_ENTRIES = 500;
 const FETCH_TIMEOUT_MS = 4000;
@@ -35,6 +44,7 @@ type CacheMap = Record<string, CacheEntry>;
 type MalCacheEntry = {
     timestamp: number;
     malId: number | null;
+    isSingleEntry?: boolean;
 };
 
 type MalCacheMap = Record<string, MalCacheEntry>;
@@ -161,6 +171,7 @@ const readMalCache = (): MalCacheMap => {
                 valid[key] = {
                     timestamp: entry.timestamp,
                     malId: entry.malId === null ? null : Math.trunc(entry.malId),
+                    isSingleEntry: entry.isSingleEntry === true,
                 };
             }
         }
@@ -170,7 +181,7 @@ const readMalCache = (): MalCacheMap => {
     }
 };
 
-const writeMalCacheEntry = (cacheKey: string, malId: number | null): void => {
+const writeMalCacheEntry = (cacheKey: string, malId: number | null, isSingleEntry = false): void => {
     const storage = getStorage();
     if (!storage) {
         return;
@@ -181,6 +192,7 @@ const writeMalCacheEntry = (cacheKey: string, malId: number | null): void => {
         cache[cacheKey] = {
             timestamp: Date.now(),
             malId,
+            isSingleEntry,
         };
 
         const keys = Object.keys(cache);
@@ -197,14 +209,220 @@ const writeMalCacheEntry = (cacheKey: string, malId: number | null): void => {
     }
 };
 
+export const sanitizeSkipSegments = (
+    segments: SkipSegment[],
+    durationSec?: number | null
+): SkipSegment[] => {
+    if (!Array.isArray(segments) || segments.length === 0) {
+        return [];
+    }
+    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0;
+    const sanitized: SkipSegment[] = [];
+
+    for (const seg of segments) {
+        if (!isValidSegment(seg)) {
+            continue;
+        }
+        let end = seg.end;
+        if (hasDuration) {
+            if (seg.start >= durationSec) {
+                continue;
+            }
+            if (end > durationSec) {
+                if (end <= durationSec + 2) {
+                    end = durationSec;
+                } else {
+                    continue;
+                }
+            }
+        }
+        const length = end - seg.start;
+        if (length < 5) {
+            continue;
+        }
+        if (seg.type === 'intro') {
+            if (length > 300 || (hasDuration && seg.start > durationSec * 0.55)) {
+                continue;
+            }
+        }
+        if (seg.type === 'outro' && hasDuration && seg.start < durationSec * 0.5) {
+            continue;
+        }
+        sanitized.push({ type: seg.type, start: seg.start, end });
+    }
+
+    return sanitized;
+};
+
+const CHAPTER_RECAP_RE = /\b(recap|previously|last time)\b/i;
+const CHAPTER_INTRO_RE = /^(op|opening|intro|theme|main title|title sequence|credits?\s*\(op\))(?:\b|\s|\d)|(?:\bopening(?:\s+theme)?\b)/i;
+const CHAPTER_OUTRO_RE = /^(ed|ending|outro|end credits|closing|credits)(?:\b|\s|\d)|(?:\bending(?:\s+theme)?\b)/i;
+const CHAPTER_POST_CREDITS_RE = /\b(post[- ]?credits?|epilogue|c[- ]?part|after[- ]?credits?|stinger|preview|next episode|teaser)\b/i;
+
+export const parseChaptersToSkipSegments = (
+    chapters?: MediaChapter[] | null,
+    durationSec?: number | null
+): SkipSegment[] => {
+    if (!Array.isArray(chapters) || chapters.length === 0) {
+        return [];
+    }
+
+    const sorted = chapters
+        .filter((chapter): chapter is MediaChapter =>
+            Boolean(chapter) && typeof chapter.time === 'number' && Number.isFinite(chapter.time) && chapter.time >= 0
+        )
+        .slice()
+        .sort((a, b) => a.time - b.time);
+
+    if (sorted.length === 0) {
+        return [];
+    }
+
+    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0;
+    const segments: SkipSegment[] = [];
+    let sawOutro = false;
+
+    for (let i = 0; i < sorted.length; i++) {
+        const current = sorted[i];
+        const title = typeof current.title === 'string' ? current.title.trim() : '';
+        if (!title) {
+            continue;
+        }
+
+        const start = current.time;
+        const end = i + 1 < sorted.length
+            ? sorted[i + 1].time
+            : (hasDuration ? durationSec : null);
+
+        if (end === null || !Number.isFinite(end) || end <= start) {
+            continue;
+        }
+
+        const dur = end - start;
+        if (CHAPTER_RECAP_RE.test(title)) {
+            if (dur >= 10 && dur <= 300) {
+                segments.push({ type: 'recap', start, end });
+            }
+        } else if (CHAPTER_INTRO_RE.test(title)) {
+            if (dur >= 15 && dur <= 240 && (!hasDuration || start <= durationSec * 0.55)) {
+                segments.push({ type: 'intro', start, end });
+            }
+        } else if (CHAPTER_OUTRO_RE.test(title)) {
+            if (dur >= 15 && dur <= 300 && (!hasDuration || start >= durationSec * 0.5)) {
+                segments.push({ type: 'outro', start, end });
+                sawOutro = true;
+            }
+        } else if (CHAPTER_POST_CREDITS_RE.test(title)) {
+            if (dur >= 5 && (sawOutro || (hasDuration && start >= durationSec * 0.75))) {
+                segments.push({ type: 'postCredits', start, end });
+            }
+        }
+    }
+
+    return sanitizeSkipSegments(segments, durationSec);
+};
+
+export const snapSegmentsToChapters = (
+    segments: SkipSegment[],
+    chapters?: MediaChapter[] | null,
+    durationSec?: number | null
+): SkipSegment[] => {
+    const namedSegments = parseChaptersToSkipSegments(chapters, durationSec);
+    const merged = mergeSkipSegments(namedSegments, segments);
+
+    if (!Array.isArray(chapters) || chapters.length === 0 || merged.length === 0) {
+        return sanitizeSkipSegments(merged, durationSec);
+    }
+
+    const sortedTimes = chapters
+        .map((c) => c?.time)
+        .filter((time): time is number => typeof time === 'number' && Number.isFinite(time) && time >= 0)
+        .sort((a, b) => a - b);
+
+    if (sortedTimes.length === 0) {
+        return sanitizeSkipSegments(merged, durationSec);
+    }
+
+    const namedTypes = new Set(namedSegments.map((seg) => seg.type));
+    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0;
+
+    const snapped = merged.map((seg) => {
+        if (namedTypes.has(seg.type)) {
+            return seg;
+        }
+
+        if (seg.type === 'outro') {
+            let bestTime: number | null = null;
+            let bestDist = Number.POSITIVE_INFINITY;
+            for (const time of sortedTimes) {
+                if (hasDuration && time < durationSec * 0.55) {
+                    continue;
+                }
+                const dist = Math.abs(time - seg.start);
+                if (dist <= 28 && dist < bestDist) {
+                    bestDist = dist;
+                    bestTime = time;
+                }
+            }
+            if (bestTime !== null) {
+                const nextChapterTime = sortedTimes.find((time) => time > bestTime + 10);
+                const end = seg.end > bestTime + 10
+                    ? seg.end
+                    : (nextChapterTime ?? (hasDuration ? durationSec : seg.end));
+                return { type: 'outro' as const, start: bestTime, end };
+            }
+            return seg;
+        }
+
+        if (seg.type === 'intro' || seg.type === 'recap') {
+            const segDuration = seg.end - seg.start;
+            let bestStart: number | null = null;
+            let bestStartDist = Number.POSITIVE_INFINITY;
+            for (const time of sortedTimes) {
+                const dist = Math.abs(time - seg.start);
+                if (dist <= 25 && dist < bestStartDist) {
+                    bestStartDist = dist;
+                    bestStart = time;
+                }
+            }
+            if (bestStart !== null) {
+                let bestEnd: number | null = null;
+                let bestEndDist = Number.POSITIVE_INFINITY;
+                for (const time of sortedTimes) {
+                    if (time <= bestStart + 10) {
+                        continue;
+                    }
+                    const dist = Math.abs(time - seg.end);
+                    if (dist <= 25 && Math.abs((time - bestStart) - segDuration) <= 12 && dist < bestEndDist) {
+                        bestEndDist = dist;
+                        bestEnd = time;
+                    }
+                }
+                if (bestEnd !== null) {
+                    return { type: seg.type, start: bestStart, end: bestEnd };
+                }
+            }
+        }
+
+        return seg;
+    });
+
+    return sanitizeSkipSegments(snapped, durationSec);
+};
+
 const findPostCreditStartSec = (
+    outroStartSec: number,
     outroEndSec: number,
     segments: SkipSegment[],
     subtitleCues: Cue[],
     durationSec?: number | null
 ): number | null => {
+    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0;
+    if (hasDuration && outroStartSec < durationSec * 0.6) {
+        return null;
+    }
+
     let earliest: number | null = null;
-    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec);
 
     for (const seg of segments) {
         if (
@@ -220,6 +438,7 @@ const findPostCreditStartSec = (
     }
 
     if (Array.isArray(subtitleCues)) {
+        const postCues: { startSec: number; durationMs: number }[] = [];
         for (const cue of subtitleCues) {
             if (!cue || typeof cue.startMs !== 'number' || !Number.isFinite(cue.startMs)) {
                 continue;
@@ -231,8 +450,17 @@ const findPostCreditStartSec = (
             if (hasDuration && startSec >= durationSec - 5) {
                 continue;
             }
-            if (earliest === null || startSec < earliest) {
-                earliest = startSec;
+            const cueDurationMs = typeof cue.endMs === 'number' && Number.isFinite(cue.endMs)
+                ? Math.max(0, cue.endMs - cue.startMs)
+                : 0;
+            postCues.push({ startSec, durationMs: cueDurationMs });
+        }
+
+        if (postCues.length >= 2 || postCues.some((cue) => cue.durationMs >= 2000)) {
+            for (const cue of postCues) {
+                if (earliest === null || cue.startSec < earliest) {
+                    earliest = cue.startSec;
+                }
             }
         }
     }
@@ -282,7 +510,7 @@ export const getActiveSkipAction = (
             const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec);
             const postCreditStartSec =
                 seg.end - seg.start >= 30
-                    ? findPostCreditStartSec(seg.end, segments, subtitleCues, durationSec)
+                    ? findPostCreditStartSec(seg.start, seg.end, segments, subtitleCues, durationSec)
                     : null;
 
             if (
@@ -417,8 +645,16 @@ const mapTypeName = (raw: unknown): SkipSegmentType | null => {
     return null;
 };
 
-const parseIntroDbPayload = (data: unknown): SkipSegment[] => {
+export const parseIntroDbPayload = (data: unknown, durationSec?: number, season?: number, episode?: number): SkipSegment[] => {
     if (!isPlainObject(data)) {
+        return [];
+    }
+    if ((season !== undefined && data.season !== null && data.season !== undefined && data.season !== season) ||
+        (episode !== undefined && data.episode !== null && data.episode !== undefined && data.episode !== episode)) {
+        return [];
+    }
+    if (durationSec && typeof data.group_duration_ms === 'number' &&
+        Math.abs(data.group_duration_ms / 1000 - durationSec) > Math.max(15, durationSec * 0.018)) {
         return [];
     }
 
@@ -430,12 +666,22 @@ const parseIntroDbPayload = (data: unknown): SkipSegment[] => {
         ['credits', 'outro'],
         ['postCredits', 'postCredits'],
         ['post_credits', 'postCredits'],
+        ['preview', 'postCredits'],
     ];
 
     for (const [key, segType] of directKeys) {
-        const range = parseRangeSeconds(data[key]);
-        if (range) {
-            segments.push({ type: segType, start: range.start, end: range.end });
+        const value = data[key];
+        for (const item of Array.isArray(value) ? value : [value]) {
+            const range = isPlainObject(item) ? parseRangeSeconds({
+                ...item,
+                start_ms: item.start_ms === null ? 0 : item.start_ms,
+                end_ms: item.end_ms === null && (segType === 'outro' || segType === 'postCredits') && durationSec
+                    ? durationSec * 1000
+                    : item.end_ms,
+            }) : null;
+            if (range && (!durationSec || range.end <= durationSec + 1)) {
+                segments.push({ type: segType, start: range.start, end: range.end });
+            }
         }
     }
 
@@ -456,27 +702,133 @@ const parseIntroDbPayload = (data: unknown): SkipSegment[] => {
         }
     }
 
-    return segments;
+    return sanitizeSkipSegments(segments, durationSec);
 };
 
-const parseAniSkipPayload = (data: unknown): SkipSegment[] => {
-    if (!isPlainObject(data) || !Array.isArray(data.results)) {
+export const parseIntroDbAppPayload = (data: unknown, durationSec?: number): SkipSegment[] => {
+    if (!isPlainObject(data)) {
         return [];
     }
 
     const segments: SkipSegment[] = [];
+    const directKeys: [string, SkipSegmentType][] = [
+        ['recap', 'recap'],
+        ['intro', 'intro'],
+        ['outro', 'outro'],
+        ['post_credits', 'postCredits'],
+        ['postCredits', 'postCredits'],
+    ];
+
+    for (const [key, segType] of directKeys) {
+        const range = parseRangeSeconds(data[key]);
+        if (range && (!durationSec || range.end <= durationSec + 2)) {
+            segments.push({ type: segType, start: range.start, end: range.end });
+        }
+    }
+
+    return sanitizeSkipSegments(segments, durationSec);
+};
+
+export const parseAnimeSkipTimestamps = (
+    timestamps: unknown,
+    durationSec?: number | null
+): SkipSegment[] => {
+    if (!Array.isArray(timestamps) || timestamps.length === 0) {
+        return [];
+    }
+
+    const sorted = timestamps
+        .filter((item): item is Record<string, unknown> =>
+            isPlainObject(item) && typeof item.at === 'number' && Number.isFinite(item.at) && item.at >= 0
+        )
+        .slice()
+        .sort((a, b) => (a.at as number) - (b.at as number));
+
+    const segments: SkipSegment[] = [];
+    for (let i = 0; i < sorted.length; i++) {
+        const cur = sorted[i];
+        const rawType = isPlainObject(cur.type) ? cur.type.name : cur.typeName;
+        const normalizedType = typeof rawType === 'string' ? rawType.toLowerCase().trim() : '';
+        let segType: SkipSegmentType | null = null;
+        if (normalizedType === 'intro' || normalizedType === 'new intro' || normalizedType === 'mixed intro') {
+            segType = 'intro';
+        } else if (normalizedType === 'recap') {
+            segType = 'recap';
+        } else if (normalizedType === 'credits' || normalizedType === 'new credits' || normalizedType === 'mixed credits' || normalizedType === 'outro') {
+            segType = 'outro';
+        } else if (normalizedType === 'preview') {
+            segType = 'postCredits';
+        }
+        if (!segType) {
+            continue;
+        }
+        const start = cur.at as number;
+        const end = i + 1 < sorted.length
+            ? (sorted[i + 1].at as number)
+            : (typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > start ? durationSec : null);
+        if (end !== null && end > start) {
+            segments.push({ type: segType, start, end });
+        }
+    }
+
+    return sanitizeSkipSegments(segments, durationSec);
+};
+
+export const parseAniSkipPayload = (data: unknown, durationSec?: number): SkipSegment[] => {
+    if (!isPlainObject(data) || !Array.isArray(data.results)) {
+        return [];
+    }
+
+    const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 60;
+    const strictTolerance = hasDuration ? Math.max(15, durationSec * 0.025) : Number.POSITIVE_INFINITY;
+    const relaxedTolerance = 95;
+    const strictByType = new Map<SkipSegmentType, { segment: SkipSegment; diff: number }>();
+    const relaxedByType = new Map<SkipSegmentType, { segment: SkipSegment; diff: number }>();
+
     for (const item of data.results) {
         if (!isPlainObject(item)) {
             continue;
         }
         const segType = mapTypeName(item.skipType);
         const range = parseRangeSeconds(item.interval);
-        if (segType && range) {
-            segments.push({ type: segType, start: range.start, end: range.end });
+        if (!segType || !range) {
+            continue;
+        }
+
+        const itemLength = typeof item.episodeLength === 'number' && Number.isFinite(item.episodeLength) && item.episodeLength > 0
+            ? item.episodeLength
+            : 0;
+        const diff = hasDuration && itemLength > 0 ? Math.abs(itemLength - durationSec) : 0;
+        if (hasDuration && itemLength > 0 && diff > relaxedTolerance) {
+            continue;
+        }
+
+        const candidate: SkipSegment = { type: segType, start: range.start, end: range.end };
+        const sanitized = sanitizeSkipSegments([candidate], durationSec);
+        if (sanitized.length === 0) {
+            continue;
+        }
+
+        const targetMap = (!hasDuration || itemLength === 0 || diff <= strictTolerance) ? strictByType : relaxedByType;
+        const existing = targetMap.get(segType);
+        if (!existing || diff < existing.diff) {
+            targetMap.set(segType, { segment: sanitized[0], diff });
         }
     }
 
-    return segments;
+    const result: SkipSegment[] = [];
+    const seenTypes = new Set<SkipSegmentType>();
+    for (const [segType, entry] of strictByType.entries()) {
+        seenTypes.add(segType);
+        result.push(entry.segment);
+    }
+    for (const [segType, entry] of relaxedByType.entries()) {
+        if (!seenTypes.has(segType)) {
+            result.push(entry.segment);
+        }
+    }
+
+    return result;
 };
 
 export const mergeSkipSegments = (
@@ -508,6 +860,10 @@ export const mergeSkipSegments = (
         if (seg.type === 'outro' && hasPrimaryOutro) {
             continue;
         }
+        if ((seg.type === 'intro' || seg.type === 'recap') &&
+            merged.some((item) => item.type === seg.type && item.start < seg.end && seg.start < item.end)) {
+            continue;
+        }
         const key = `${seg.type}:${Math.round(seg.start)}:${Math.round(seg.end)}`;
         if (!seen.has(key)) {
             seen.add(key);
@@ -518,53 +874,55 @@ export const mergeSkipSegments = (
     return merged;
 };
 
-const extractMalIdFromArmPayload = (data: unknown, season?: number): number | null => {
+const extractMalMappingFromArmPayload = (data: unknown, season?: number): { malId: number | null; isSingleEntry: boolean } => {
     let entry: unknown = data;
+    let isSingleEntry = true;
     if (Array.isArray(data)) {
         if (data.length === 0) {
-            return null;
+            return { malId: null, isSingleEntry: false };
         }
         const tvEntries = data.filter(
             (item) => isPlainObject(item) && typeof item.media === 'string' && item.media.toUpperCase() === 'TV'
         );
         const candidates = tvEntries.length > 0 ? tvEntries : data;
+        isSingleEntry = candidates.length === 1;
         const seasonIndex = Math.max(0, (typeof season === 'number' && Number.isFinite(season) ? season : 1) - 1);
         entry = candidates[seasonIndex] ?? candidates[0];
     }
 
     if (!isPlainObject(entry)) {
-        return null;
+        return { malId: null, isSingleEntry };
     }
 
     const rawMalId = entry.myanimelist;
     if (typeof rawMalId === 'number' && Number.isFinite(rawMalId) && rawMalId > 0) {
-        return Math.trunc(rawMalId);
+        return { malId: Math.trunc(rawMalId), isSingleEntry };
     }
     if (typeof rawMalId === 'string' && /^\d+$/.test(rawMalId.trim())) {
         const parsed = Number.parseInt(rawMalId.trim(), 10);
-        return parsed > 0 ? parsed : null;
+        return { malId: parsed > 0 ? parsed : null, isSingleEntry };
     }
 
-    return null;
+    return { malId: null, isSingleEntry };
 };
 
-export const resolveMalId = async (
+export const resolveMalMapping = async (
     imdbId: string,
     season?: number,
     signal?: AbortSignal
-): Promise<number | null> => {
+): Promise<{ malId: number | null; isSingleEntry: boolean }> => {
     const trimmedId = typeof imdbId === 'string' ? imdbId.trim() : '';
     if (!trimmedId || signal?.aborted) {
-        return null;
+        return { malId: null, isSingleEntry: false };
     }
 
     if (trimmedId.startsWith('mal:')) {
         const raw = trimmedId.slice(4).trim();
         if (/^\d+$/.test(raw)) {
             const parsed = Number.parseInt(raw, 10);
-            return parsed > 0 ? parsed : null;
+            return { malId: parsed > 0 ? parsed : null, isSingleEntry: true };
         }
-        return null;
+        return { malId: null, isSingleEntry: false };
     }
 
     let armUrl: string | null = null;
@@ -573,39 +931,51 @@ export const resolveMalId = async (
     } else if (trimmedId.startsWith('kitsu:')) {
         const kitsuId = trimmedId.slice('kitsu:'.length).split(':')[0].trim();
         if (!kitsuId) {
-            return null;
+            return { malId: null, isSingleEntry: false };
         }
         armUrl = `https://arm.haglund.dev/api/v2/kitsu?id=${encodeURIComponent(kitsuId)}`;
     }
 
     if (!armUrl) {
-        return null;
+        return { malId: null, isSingleEntry: false };
     }
 
     const normalizedSeason = typeof season === 'number' && Number.isFinite(season) ? season : undefined;
     const cacheKey = `${trimmedId}|${normalizedSeason ?? ''}`;
     const cache = readMalCache();
     if (Object.prototype.hasOwnProperty.call(cache, cacheKey)) {
-        return cache[cacheKey].malId;
+        return {
+            malId: cache[cacheKey].malId,
+            isSingleEntry: cache[cacheKey].isSingleEntry === true,
+        };
     }
 
     const res = await fetchJsonWithTimeout(armUrl, FETCH_TIMEOUT_MS, signal);
     if (!res) {
-        return null;
+        return { malId: null, isSingleEntry: false };
     }
 
     if (!res.ok) {
         if (res.status === 404 && !signal?.aborted) {
-            writeMalCacheEntry(cacheKey, null);
+            writeMalCacheEntry(cacheKey, null, false);
         }
-        return null;
+        return { malId: null, isSingleEntry: false };
     }
 
-    const malId = extractMalIdFromArmPayload(res.data, normalizedSeason);
+    const mapping = extractMalMappingFromArmPayload(res.data, normalizedSeason);
     if (!signal?.aborted) {
-        writeMalCacheEntry(cacheKey, malId);
+        writeMalCacheEntry(cacheKey, mapping.malId, mapping.isSingleEntry);
     }
-    return malId;
+    return mapping;
+};
+
+export const resolveMalId = async (
+    imdbId: string,
+    season?: number,
+    signal?: AbortSignal
+): Promise<number | null> => {
+    const mapping = await resolveMalMapping(imdbId, season, signal);
+    return mapping.malId;
 };
 
 const fetchAniSkipSegments = (
@@ -613,7 +983,7 @@ const fetchAniSkipSegments = (
     episode: number,
     signal?: AbortSignal,
     episodeLengthSec?: number
-): Promise<{ responded: boolean; segments: SkipSegment[] }> => {
+): Promise<{ source: 'aniskip'; responded: boolean; segments: SkipSegment[] }> => {
     const episodeLength =
         typeof episodeLengthSec === 'number' && Number.isFinite(episodeLengthSec) && episodeLengthSec > 60
             ? Math.round(episodeLengthSec)
@@ -621,13 +991,82 @@ const fetchAniSkipSegments = (
     const aniSkipUrl = `https://api.aniskip.com/v2/skip-times/${encodeURIComponent(String(malId))}/${episode}?types=op&types=ed&types=recap&episodeLength=${episodeLength}`;
     return fetchJsonWithTimeout(aniSkipUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
         if (!res) {
-            return { responded: false, segments: [] };
+            return { source: 'aniskip', responded: false, segments: [] };
         }
         return {
+            source: 'aniskip',
             responded: res.ok || res.status === 404,
-            segments: res.ok ? parseAniSkipPayload(res.data) : [],
+            segments: res.ok ? parseAniSkipPayload(res.data, episodeLength || undefined) : [],
         };
     });
+};
+
+export type FetchSkipOptions = {
+    showTitle?: string | null;
+    absoluteEpisode?: number | null;
+    helperUrl?: string | null;
+    useAniSkip?: boolean;
+    useAnimeSkip?: boolean;
+    useIntroDb?: boolean;
+    animeSkipClientId?: string;
+    introDbApiKey?: string;
+};
+
+const fetchAnimeSkipSegments = async (
+    clientId: string,
+    showTitle: string,
+    season: number | undefined,
+    episode: number | undefined,
+    absoluteEpisode: number | null | undefined,
+    durationSec: number,
+    helperUrl: string | null | undefined,
+    signal?: AbortSignal
+): Promise<{ source: 'animeskip'; responded: boolean; segments: SkipSegment[] }> => {
+    if (typeof globalThis.fetch !== 'function' || !clientId.trim() || !showTitle.trim()) {
+        return { source: 'animeskip', responded: false, segments: [] };
+    }
+    const cleanHelper = typeof helperUrl === 'string' && /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(helperUrl.trim().replace(/\/+$/, ''))
+        ? helperUrl.trim().replace(/\/+$/, '')
+        : null;
+    const controller = new AbortController();
+    const onOuterAbort = () => controller.abort();
+    if (signal) {
+        if (signal.aborted) controller.abort();
+        else signal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    const timeoutId = globalThis.setTimeout(() => controller.abort(), 7000);
+    try {
+        if (cleanHelper) {
+            const res = await globalThis.fetch(`${cleanHelper}/animeskip/segments`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: clientId.trim(),
+                    showTitle: showTitle.trim(),
+                    season,
+                    episode,
+                    absoluteEpisode: absoluteEpisode ?? undefined,
+                    durationSec: durationSec || undefined,
+                }),
+                signal: controller.signal,
+            });
+            if (res.ok) {
+                const payload = await res.json().catch(() => null);
+                const rawSegs = Array.isArray(payload?.segments) ? payload.segments : [];
+                return {
+                    source: 'animeskip',
+                    responded: true,
+                    segments: sanitizeSkipSegments(rawSegs, durationSec || undefined),
+                };
+            }
+        }
+        return { source: 'animeskip', responded: false, segments: [] };
+    } catch {
+        return { source: 'animeskip', responded: false, segments: [] };
+    } finally {
+        globalThis.clearTimeout(timeoutId);
+        if (signal) signal.removeEventListener('abort', onOuterAbort);
+    }
 };
 
 export const fetchEpisodeSkipSegments = async (
@@ -636,7 +1075,9 @@ export const fetchEpisodeSkipSegments = async (
     episode?: number,
     signal?: AbortSignal,
     malId?: number | string | null,
-    episodeLengthSec?: number
+    episodeLengthSec?: number,
+    episodeTitle?: string | null,
+    options?: FetchSkipOptions
 ): Promise<SkipSegment[]> => {
     const trimmedId = typeof imdbId === 'string' ? imdbId.trim() : '';
     const explicitMalId =
@@ -652,53 +1093,180 @@ export const fetchEpisodeSkipSegments = async (
         return [];
     }
 
+    const useAniSkip = options?.useAniSkip !== false;
+    const useAnimeSkip = options?.useAnimeSkip !== false;
+    const useIntroDb = options?.useIntroDb !== false;
+    const animeSkipClientId = typeof options?.animeSkipClientId === 'string' ? options.animeSkipClientId.trim() : '';
+    const introDbApiKey = typeof options?.introDbApiKey === 'string' ? options.introDbApiKey.trim() : '';
+    const absoluteEpisode = typeof options?.absoluteEpisode === 'number' && Number.isFinite(options.absoluteEpisode) && options.absoluteEpisode > 0
+        ? Math.trunc(options.absoluteEpisode)
+        : null;
+    const showTitle = typeof options?.showTitle === 'string' ? options.showTitle.trim() : '';
+    const cleanHelper = typeof options?.helperUrl === 'string' && /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(options.helperUrl.trim().replace(/\/+$/, ''))
+        ? options.helperUrl.trim().replace(/\/+$/, '')
+        : null;
+
     const normalizedEpisodeLength =
         typeof episodeLengthSec === 'number' && Number.isFinite(episodeLengthSec) && episodeLengthSec > 60
             ? Math.round(episodeLengthSec)
             : 0;
-    const cacheKey = `${trimmedId}|${explicitMalId ?? ''}|${season ?? ''}|${episode ?? ''}|${normalizedEpisodeLength}`;
+    const cacheKey = JSON.stringify([
+        trimmedId,
+        explicitMalId,
+        season,
+        episode,
+        absoluteEpisode,
+        normalizedEpisodeLength,
+        episodeTitle,
+        useAniSkip,
+        useAnimeSkip && Boolean(animeSkipClientId),
+        useIntroDb,
+    ]);
     const cache = readCache();
     if (cache[cacheKey]) {
         return cache[cacheKey].segments;
     }
 
-    const requests: Promise<{ responded: boolean; segments: SkipSegment[] }>[] = [];
+    const requests: Promise<{
+        source: 'introdb' | 'introdb_app' | 'aniskip' | 'animeskip';
+        responded: boolean;
+        segments: SkipSegment[];
+        referenceDurationSec?: number;
+    }>[] = [];
 
-    if (isImdbId) {
-        const params = new URLSearchParams({ imdb_id: trimmedId });
-        if (typeof season === 'number' && Number.isFinite(season)) {
-            params.set('season', String(season));
+    if (isImdbId && useIntroDb) {
+        if (introDbApiKey && cleanHelper && typeof globalThis.fetch === 'function') {
+            requests.push(
+                globalThis.fetch(`${cleanHelper}/introdb/segments`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        imdbId: trimmedId,
+                        season,
+                        episode,
+                        durationSec: normalizedEpisodeLength || undefined,
+                        episodeTitle: episodeTitle || undefined,
+                        apiKey: introDbApiKey,
+                    }),
+                    signal,
+                })
+                    .then((res) => (res.ok ? res.json() : null))
+                    .then((payload) => {
+                        if (!payload?.ok) {
+                            return { source: 'introdb' as const, responded: false, segments: [] };
+                        }
+                        const v4Segs = parseIntroDbPayload(payload.theIntroDb, normalizedEpisodeLength, season, episode);
+                        const appSegs = parseIntroDbAppPayload(payload.introDbApp, normalizedEpisodeLength);
+                        return {
+                            source: 'introdb' as const,
+                            responded: true,
+                            segments: mergeSkipSegments(v4Segs, appSegs),
+                        };
+                    })
+                    .catch(() => ({ source: 'introdb' as const, responded: false, segments: [] }))
+            );
+        } else {
+            const params = new URLSearchParams({ imdb_id: trimmedId });
+            if (typeof season === 'number' && Number.isFinite(season)) {
+                params.set('season', String(season));
+            }
+            if (typeof episode === 'number' && Number.isFinite(episode)) {
+                params.set('episode', String(episode));
+            }
+            if (normalizedEpisodeLength) {
+                params.set('duration_ms', String(normalizedEpisodeLength * 1000));
+                params.set('details', 'true');
+            }
+            if (episodeTitle && episode !== undefined) params.set('episode_title', episodeTitle);
+            const introDbUrl = `https://api.theintrodb.org/v4/media?${params.toString()}`;
+            requests.push(
+                fetchJsonWithTimeout(introDbUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
+                    if (!res) {
+                        return { source: 'introdb', responded: false, segments: [] };
+                    }
+                    const groupDurationSec = isPlainObject(res.data) && typeof res.data.group_duration_ms === 'number'
+                        ? res.data.group_duration_ms / 1000
+                        : undefined;
+                    return {
+                        source: 'introdb',
+                        responded: res.ok || res.status === 404,
+                        segments: res.ok ? parseIntroDbPayload(res.data, normalizedEpisodeLength, season, episode) : [],
+                        referenceDurationSec: groupDurationSec,
+                    };
+                })
+            );
+
+            const appParams = new URLSearchParams({ imdb_id: trimmedId });
+            if (typeof season === 'number' && Number.isFinite(season)) {
+                appParams.set('season', String(season));
+            }
+            if (typeof episode === 'number' && Number.isFinite(episode)) {
+                appParams.set('episode', String(episode));
+            }
+            const introDbAppUrl = `https://api.introdb.app/segments?${appParams.toString()}`;
+            requests.push(
+                fetchJsonWithTimeout(introDbAppUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
+                    if (!res) {
+                        return { source: 'introdb_app', responded: false, segments: [] };
+                    }
+                    const segments = res.ok ? parseIntroDbAppPayload(res.data, normalizedEpisodeLength) : [];
+                    const outroEnd = segments.find((seg) => seg.type === 'outro')?.end;
+                    return {
+                        source: 'introdb_app',
+                        responded: res.ok || res.status === 404,
+                        segments,
+                        referenceDurationSec: outroEnd,
+                    };
+                })
+            );
         }
-        if (typeof episode === 'number' && Number.isFinite(episode)) {
-            params.set('episode', String(episode));
-        }
-        const introDbUrl = `https://api.theintrodb.dev/v1/media?${params.toString()}`;
-        requests.push(
-            fetchJsonWithTimeout(introDbUrl, FETCH_TIMEOUT_MS, signal).then((res) => {
-                if (!res) {
-                    return { responded: false, segments: [] };
-                }
-                return {
-                    responded: res.ok || res.status === 404,
-                    segments: res.ok ? parseIntroDbPayload(res.data) : [],
-                };
-            })
-        );
     }
 
-    if (typeof episode === 'number' && Number.isFinite(episode)) {
+    if (useAniSkip && typeof episode === 'number' && Number.isFinite(episode)) {
         if (explicitMalId) {
-            requests.push(fetchAniSkipSegments(explicitMalId, episode, signal, normalizedEpisodeLength));
+            const preferredEp = absoluteEpisode && absoluteEpisode !== episode ? absoluteEpisode : episode;
+            requests.push(
+                fetchAniSkipSegments(explicitMalId, preferredEp, signal, normalizedEpisodeLength).then((res) => {
+                    if (res.segments.length > 0 || preferredEp === episode || signal?.aborted) {
+                        return res;
+                    }
+                    return fetchAniSkipSegments(explicitMalId, episode, signal, normalizedEpisodeLength);
+                })
+            );
         } else if (isImdbId || isKitsuId) {
             requests.push(
-                resolveMalId(trimmedId, season, signal).then((lookedUpMalId) => {
+                resolveMalMapping(trimmedId, season, signal).then(async ({ malId: lookedUpMalId, isSingleEntry }) => {
                     if (!lookedUpMalId || signal?.aborted) {
-                        return { responded: false, segments: [] };
+                        return { source: 'aniskip' as const, responded: false, segments: [] };
+                    }
+                    // Long-running single-MAL-entry anime (Detective Conan, One Piece, Naruto, Bleach)
+                    // are indexed on AniSkip by absolute episode number rather than season episode number.
+                    const preferredEp = isSingleEntry && absoluteEpisode && absoluteEpisode !== episode
+                        ? absoluteEpisode
+                        : episode;
+                    const primary = await fetchAniSkipSegments(lookedUpMalId, preferredEp, signal, normalizedEpisodeLength);
+                    if (primary.segments.length > 0 || preferredEp === episode || signal?.aborted) {
+                        return primary;
                     }
                     return fetchAniSkipSegments(lookedUpMalId, episode, signal, normalizedEpisodeLength);
                 })
             );
         }
+    }
+
+    if (useAnimeSkip && animeSkipClientId && showTitle && typeof episode === 'number' && Number.isFinite(episode)) {
+        requests.push(
+            fetchAnimeSkipSegments(
+                animeSkipClientId,
+                showTitle,
+                season,
+                episode,
+                absoluteEpisode,
+                normalizedEpisodeLength,
+                cleanHelper,
+                signal
+            )
+        );
     }
 
     if (requests.length === 0) {
@@ -707,17 +1275,40 @@ export const fetchEpisodeSkipSegments = async (
 
     try {
         const results = await Promise.all(requests);
-        let merged: SkipSegment[] = [];
-        let anyResponded = false;
+        const aniSkipSegments = results.find((r) => r.source === 'aniskip')?.segments ?? [];
+        const animeSkipSegments = results.find((r) => r.source === 'animeskip')?.segments ?? [];
+        const introDbRes = results.find((r) => r.source === 'introdb');
+        const introDbAppRes = results.find((r) => r.source === 'introdb_app');
+        const introDbSegments = introDbRes?.segments ?? [];
+        const introDbAppSegments = introDbAppRes?.segments ?? [];
+        const anyResponded = results.some((r) => r.responded);
 
-        for (const result of results) {
-            if (result.responded) {
-                anyResponded = true;
-            }
-            merged = mergeSkipSegments(merged, result.segments);
+        let orderedSecondary: SkipSegment[];
+        if (normalizedEpisodeLength > 0 && introDbSegments.length > 0 && introDbAppSegments.length > 0) {
+            const theIntroDbDiff = introDbRes?.referenceDurationSec
+                ? Math.abs(introDbRes.referenceDurationSec - normalizedEpisodeLength)
+                : Number.POSITIVE_INFINITY;
+            const introDbAppDiff = introDbAppRes?.referenceDurationSec
+                ? Math.abs(introDbAppRes.referenceDurationSec - normalizedEpisodeLength)
+                : Number.POSITIVE_INFINITY;
+            orderedSecondary = introDbAppDiff + 3 < theIntroDbDiff
+                ? mergeSkipSegments(introDbAppSegments, introDbSegments)
+                : mergeSkipSegments(introDbSegments, introDbAppSegments);
+        } else {
+            orderedSecondary = introDbSegments.length > 0
+                ? mergeSkipSegments(introDbSegments, introDbAppSegments)
+                : introDbAppSegments;
         }
 
-        if (anyResponded && !signal?.aborted) {
+        const animeCombined = aniSkipSegments.length > 0
+            ? mergeSkipSegments(aniSkipSegments, animeSkipSegments)
+            : animeSkipSegments;
+
+        const merged = animeCombined.length > 0
+            ? mergeSkipSegments(animeCombined, orderedSecondary)
+            : orderedSecondary;
+
+        if (anyResponded && merged.length > 0 && !signal?.aborted) {
             writeCacheEntry(cacheKey, merged);
         }
 

@@ -15,18 +15,66 @@ const Multiselect = require('stremio/components/Multiselect');
 const { default: WatchedBadge } = require('stremio/components/WatchedBadge');
 const useBinaryState = require('stremio/common/useBinaryState');
 const { default: getMetaDetailsHref } = require('stremio/common/getMetaDetailsHref');
+const { preloadDetails } = require('stremio/router/loadRoutes');
 const { ICON_FOR_TYPE } = require('stremio/common/CONSTANTS');
+const {
+    buildExternalPosterUrl,
+    extractImdbId,
+    extractInlineImdbRating,
+} = require('stremio/enhancements/integrations/posterRatings');
+const {
+    useIntegrationsSettings,
+    usePosterRating,
+} = require('stremio/enhancements/integrations/usePosterRatings');
 const styles = require('./styles');
 
-const MetaItem = React.memo(({ className, type, name, poster, posterShape, posterChangeCursor, progress, newVideos, options, actionMenu, deepLinks, href: customHref, dataset, optionOnSelect, onDismissClick, onPlayClick, watched, live, ...props }) => {
+const RATING_STAR = '\u2605';
+
+const MetaItem = React.memo(({ className, id, _id, type, name, poster, posterShape, posterChangeCursor, progress, newVideos, options, actionMenu, deepLinks, href: customHref, dataset, optionOnSelect, onDismissClick, onPlayClick, watched, live, resuming, imdbRating, links, ...props }) => {
     const { t } = useTranslation();
     const artwork = poster && typeof poster === 'object' ? poster : { src: poster, shape: posterShape, changeCursor: posterChangeCursor };
+    const integrations = useIntegrationsSettings();
     const { navigateWithOrigin } = useNavigateWithOrigin();
     const [menuOpen, onMenuOpen, onMenuClose] = useBinaryState(false);
-    const { hoverProps, isHovered } = useHover({});
+    const { hoverProps, isHovered } = useHover({
+        onHoverStart: preloadDetails,
+    });
     const href = React.useMemo(() => {
         return typeof customHref === 'string' ? customHref : getMetaDetailsHref(deepLinks);
     }, [customHref, deepLinks]);
+    const imdbId = React.useMemo(() => {
+        return extractImdbId({ id, _id, href, deepLinks });
+    }, [id, _id, href, deepLinks]);
+    const inlineRating = React.useMemo(() => {
+        return extractInlineImdbRating({ imdbRating, links });
+    }, [imdbRating, links]);
+    const isStandardPoster = !artwork.shape || artwork.shape === 'poster';
+    const externalPosterUrl = React.useMemo(() => {
+        if (!isStandardPoster || live) return null;
+        return buildExternalPosterUrl(
+            imdbId,
+            integrations.posterRatingsProvider,
+            integrations.rpdbApiKey,
+            integrations.topPostersApiKey
+        );
+    }, [isStandardPoster, live, imdbId, integrations.posterRatingsProvider, integrations.rpdbApiKey, integrations.topPostersApiKey]);
+    const [externalPosterFailed, setExternalPosterFailed] = React.useState(false);
+    React.useEffect(() => {
+        setExternalPosterFailed(false);
+    }, [externalPosterUrl]);
+    const effectivePosterSrc = externalPosterUrl && !externalPosterFailed ? externalPosterUrl : artwork.src;
+    const onPosterImageError = React.useCallback(() => {
+        if (externalPosterUrl && !externalPosterFailed) {
+            setExternalPosterFailed(true);
+        }
+    }, [externalPosterUrl, externalPosterFailed]);
+    const posterRating = usePosterRating(
+        imdbId,
+        type,
+        inlineRating,
+        Boolean(integrations.showPosterRatings && !live),
+        Boolean(integrations.mdblistApiKey)
+    );
     const metaItemOnClick = React.useCallback((event) => {
         if (typeof props.onClick === 'function') {
             props.onClick(event);
@@ -87,7 +135,7 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
         menuLabel.click();
     }, [hasOptions]);
     return (
-        <div {...hoverProps} className={classnames(className, styles['meta-item-container'], styles['poster-shape-poster'], styles[`poster-shape-${artwork.shape}`], { 'active': menuOpen, 'hovered': isHovered })}>
+        <div {...hoverProps} className={classnames(className, styles['meta-item-container'], styles['poster-shape-poster'], styles[`poster-shape-${artwork.shape}`], { 'active': menuOpen, 'hovered': isHovered, [styles['resuming']]: resuming })}>
             <Button title={name} href={href} {...filterInvalidDOMProps(props)} className={styles['meta-item-link']} onClick={metaItemOnClick} onContextMenu={onContextMenu}>
                 <div className={classnames(styles['poster-container'], { 'poster-change-cursor': artwork.changeCursor })}>
                     {
@@ -108,14 +156,30 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
                     <div className={styles['poster-image-layer']}>
                         <Image
                             className={styles['poster-image']}
-                            src={artwork.src}
+                            src={effectivePosterSrc}
                             alt={' '}
+                            onError={onPosterImageError}
                             renderFallback={renderPosterFallback}
                         />
                         {
                             live ?
                                 <div className={styles['live-badge-layer']}>
                                     <div className={styles['live-badge-label']}>{t('PLAYER_LIVE', { defaultValue: 'Live' })}</div>
+                                </div>
+                                :
+                                null
+                        }
+                        {
+                            !live && posterRating ?
+                                <div className={styles['rating-badge-layer']} aria-label={`Rating ${posterRating.primary}`}>
+                                    <span className={styles['rating-star']}>{RATING_STAR}</span>
+                                    <span className={styles['rating-value']}>{posterRating.primary}</span>
+                                    {
+                                        posterRating.secondary ?
+                                            <span className={styles['rating-secondary']}>{posterRating.secondary}</span>
+                                            :
+                                            null
+                                    }
                                 </div>
                                 :
                                 null
@@ -203,8 +267,12 @@ MetaItem.displayName = 'MetaItem';
 
 MetaItem.propTypes = {
     className: PropTypes.string,
+    id: PropTypes.string,
+    _id: PropTypes.string,
     type: PropTypes.string,
     name: PropTypes.string,
+    imdbRating: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    links: PropTypes.array,
     poster: PropTypes.oneOfType([
         PropTypes.string,
         PropTypes.shape({
@@ -232,7 +300,8 @@ MetaItem.propTypes = {
     onPlayClick: PropTypes.func,
     onClick: PropTypes.func,
     watched: PropTypes.bool,
-    live: PropTypes.bool
+    live: PropTypes.bool,
+    resuming: PropTypes.bool
 };
 
 module.exports = MetaItem;

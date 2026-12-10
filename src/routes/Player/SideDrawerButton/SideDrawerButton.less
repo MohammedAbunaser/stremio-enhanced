@@ -3,31 +3,35 @@
 @import (reference) '~stremio/common/screen-sizes.less';
 
 .side-drawer-button {
-    height: 12.5rem;
-    width: 7.5rem;
+    height: 4.5rem;
+    width: 2.75rem;
     display: flex;
     align-items: center;
-    justify-content: start;
-    padding-left: 0.5rem;
-    border-radius: 50%;
-    box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-    background-color: var(--modal-background-color);
+    justify-content: center;
+    border-radius: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: linear-gradient(155deg, rgba(61, 68, 87, 0.48), rgba(20, 25, 39, 0.54));
+    backdrop-filter: var(--nuvio-blur, blur(14px) saturate(125%));
+    -webkit-backdrop-filter: var(--nuvio-blur, blur(14px) saturate(125%));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
     -webkit-tap-highlight-color: transparent;
     cursor: pointer;
     opacity: 1;
-    will-change: opacity;
-    transition: opacity 0.3s ease-in-out, border-radius 0.3s ease-in-out;
+    transition: opacity 200ms ease, border-color 180ms ease;
 
     .icon {
         position: relative;
-        width: 2.5rem;
-        height: 2.5rem;
-        color: var(--foreground-color-primary);
-        opacity: 0.6;
-        transition: 0.3s opacity ease-in-out;
+        width: 1.55rem;
+        height: 1.55rem;
+        color: #fff;
+        opacity: 0.85;
+        transition: opacity 180ms ease;
     }
 
-    &:hover {
+    &:hover,
+    &:focus-visible {
+        border-color: rgba(255, 255, 255, 0.45);
+
         .icon {
             opacity: 1;
         }
@@ -36,12 +40,7 @@
 
 @media screen and (max-width: @xsmall) {
     .side-drawer-button {
-        height: 8rem;
-        width: 4.5rem;
-
-        .icon {
-            width: 2rem;
-            height: 2rem;
-        }
+        height: 3.4rem;
+        width: 2.5rem;
     }
 }

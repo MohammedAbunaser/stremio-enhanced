@@ -1,121 +1,105 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { normalizeAssSubtitle, pickTextSubtitleStream } from './assNormalize.mjs';
-import { parseAnimeFillerListHtml, slugifyShowTitle } from './animeFillerList.mjs';
-
-const FILLER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const fillerCache = new Map();
-
-const fetchFillerSlug = async (slug) => {
-    const res = await fetch(`https://www.animefillerlist.com/shows/${slug}`, {
-        signal: AbortSignal.timeout(6000),
-        headers: { 'User-Agent': 'Mozilla/5.0 StremioNuvioEdition' },
-    });
-    if (!res.ok) {
-        return null;
-    }
-    return parseAnimeFillerListHtml(await res.text());
-};
-
-const lookupFillers = async (title) => {
-    const baseSlug = slugifyShowTitle(title);
-    if (!baseSlug) {
-        return { ok: false, filler: [], mixed: [] };
-    }
-    const cached = fillerCache.get(baseSlug);
-    if (cached && Date.now() - cached.at < FILLER_CACHE_TTL_MS) {
-        return cached.data;
-    }
-    const candidates = [baseSlug];
-    const noSubtitle = slugifyShowTitle(String(title).split(/[:\-–]/)[0]);
-    if (noSubtitle && noSubtitle !== baseSlug) {
-        candidates.push(noSubtitle);
-    }
-    let data = { ok: false, filler: [], mixed: [] };
-    for (const slug of candidates) {
-        try {
-            const parsed = await fetchFillerSlug(slug);
-            if (parsed) {
-                data = { ok: true, ...parsed };
-                break;
-            }
-        } catch {
-            // try next candidate
-        }
-    }
-    // Cache hits for 6h; misses only briefly so transient failures retry soon.
-    fillerCache.set(baseSlug, { at: data.ok ? Date.now() : Date.now() - FILLER_CACHE_TTL_MS + 60_000, data });
-    return data;
-};
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { lookupFillers } from './animeFillerList.mjs';
+import { lookupContentAdvisory } from './contentAdvisory.mjs';
+import { createSkipRefineService } from './skipRefine.mjs';
+import { createHttpDiskCache } from './httpDiskCache.mjs';
+import { createSubtitleSyncService, isValidHttpUrl, resolveFfmpegPath } from './subtitleSync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.resolve(__dirname, '..', 'build');
 const PORT = Number(process.env.PORT || 8080);
 const PROXY_PORT = Number(process.env.PROXY_PORT || 11471);
+const execute = promisify(execFile);
 const STREMIO_SERVER_HOST = '127.0.0.1';
-const STREMIO_SERVER_PORT = 11470;
-
+const STREMIO_SERVER_PORT = Number(process.env.STREMIO_ENHANCED_STREAMING_PORT || 11470);
 const MAX_SYNC_BODY_BYTES = 64 * 1024;
-const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
-const SUBTITLE_FETCH_TIMEOUT_MS = 5_000;
-const FFPROBE_TIMEOUT_MS = 6_000;
-const FFMPEG_TIMEOUT_MS = 10_000;
-const BUNDLED_STREMIO_FFMPEG = 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffmpeg.exe';
-const BUNDLED_STREMIO_FFPROBE = 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffprobe.exe';
-
-const MIN_CUES = 5;
-const MAX_OFFSET_MS = 60_000;
-const BIN_SIZE_MS = 100;
-const INLIER_TOLERANCE_MS = 350;
-const SCALE_ONE_TIE_MARGIN = 0.02;
-const CANDIDATE_SCALES = [
-    1,
-    23.976 / 25,
-    25 / 23.976,
-    23.976 / 24,
-    24 / 23.976,
-];
-
-const TIMESTAMP_LINE_RE =
-    /^\s*(\d{1,3}:)?(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*(\d{1,3}:)?(\d{2}):(\d{2})[.,](\d{1,3})(?:\s.*)?$/;
-const NO_EMBEDDED_SUBTITLES_RE = /matches no streams|does not contain any stream/i;
-
-const WINDOWS_1252_REVERSE = new Map([
-    [0x20AC, 0x80],
-    [0x201A, 0x82],
-    [0x0192, 0x83],
-    [0x201E, 0x84],
-    [0x2026, 0x85],
-    [0x2020, 0x86],
-    [0x2021, 0x87],
-    [0x02C6, 0x88],
-    [0x2030, 0x89],
-    [0x0160, 0x8A],
-    [0x2039, 0x8B],
-    [0x0152, 0x8C],
-    [0x017D, 0x8E],
-    [0x2018, 0x91],
-    [0x2019, 0x92],
-    [0x201C, 0x93],
-    [0x201D, 0x94],
-    [0x2022, 0x95],
-    [0x2013, 0x96],
-    [0x2014, 0x97],
-    [0x02DC, 0x98],
-    [0x2122, 0x99],
-    [0x0161, 0x9A],
-    [0x203A, 0x9B],
-    [0x0153, 0x9C],
-    [0x017E, 0x9E],
-    [0x0178, 0x9F],
+const MAX_FONT_BODY_BYTES = 20 * 1024 * 1024;
+const MPV_FONTS_DIR = path.join(os.tmpdir(), 'stremio-mpv-fonts');
+const TRAKT_CLIENT_ID = '0e861f52c7365efe6da5ea3e2e6641b8d25d87aca3133e8d4f7dc8487368d14b';
+const TRAKT_SYNC_ENDPOINTS = new Set([
+    'sync/watchlist/movies',
+    'sync/watchlist/shows',
+    'sync/watched/movies',
+    'sync/watched/shows',
+    'sync/playback/movies',
+    'sync/playback/episodes',
+    'sync/watchlist',
+    'sync/watchlist/remove',
+    'sync/history',
+    'sync/history/remove',
+    'sync/ratings',
+    'sync/ratings/remove',
+    'sync/ratings/movies',
+    'sync/ratings/shows',
+    'sync/ratings/episodes',
 ]);
+const IMDB_ID_RE = /^tt\d{5,12}$/;
+const API_MEM_CACHE = new Map();
+const API_CACHE_TTL_MS = 30 * 60 * 1000;
+const API_CACHE_MAX_ENTRIES = 500;
 
-const ARABIC_MOJIBAKE_RE =
-    /[ØÙ](?:[\u0080-\u00BF]|[\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178])/;
-const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
+const getApiCache = (key) => {
+    const hit = API_MEM_CACHE.get(key);
+    if (!hit) return undefined;
+    if (Date.now() - hit.at > API_CACHE_TTL_MS) {
+        API_MEM_CACHE.delete(key);
+        return undefined;
+    }
+    return hit.value;
+};
+
+const setApiCache = (key, value) => {
+    if (API_MEM_CACHE.size >= API_CACHE_MAX_ENTRIES) {
+        const oldestKey = API_MEM_CACHE.keys().next().value;
+        if (oldestKey !== undefined) API_MEM_CACHE.delete(oldestKey);
+    }
+    API_MEM_CACHE.set(key, { at: Date.now(), value });
+};
+
+const isAllowedLocalOrigin = (req) => {
+    const reqOrigin = req.headers.origin;
+    const webPort = webServer.address()?.port ?? PORT;
+    return !reqOrigin || reqOrigin === `http://localhost:${webPort}` || reqOrigin === `http://127.0.0.1:${webPort}`;
+};
+
+const normalizeAnimeSkipName = (value) =>
+    String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+const mapAnimeSkipType = (rawName) => {
+    const name = String(rawName || '').toLowerCase().trim();
+    if (name === 'intro' || name === 'new intro' || name === 'mixed intro') return 'intro';
+    if (name === 'recap') return 'recap';
+    if (name === 'credits' || name === 'new credits' || name === 'mixed credits' || name === 'outro') return 'outro';
+    if (name === 'preview') return 'postCredits';
+    return null;
+};
+
+const convertAnimeSkipTimestamps = (timestamps, durationSec) => {
+    if (!Array.isArray(timestamps) || timestamps.length === 0) return [];
+    const sorted = timestamps
+        .filter((item) => item && typeof item.at === 'number' && Number.isFinite(item.at) && item.at >= 0)
+        .slice()
+        .sort((a, b) => a.at - b.at);
+    const segments = [];
+    for (let i = 0; i < sorted.length; i++) {
+        const cur = sorted[i];
+        const segType = mapAnimeSkipType(cur.type?.name ?? cur.typeName);
+        if (!segType) continue;
+        const start = cur.at;
+        const nextAt = i + 1 < sorted.length
+            ? sorted[i + 1].at
+            : (typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > start ? durationSec : null);
+        if (nextAt === null || nextAt - start < 5) continue;
+        segments.push({ type: segType, start, end: nextAt });
+    }
+    return segments;
+};
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -136,241 +120,26 @@ const MIME = {
     '.map': 'application/json',
 };
 
-const resolveFfmpegPath = () => {
-    if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) {
-        return process.env.FFMPEG_PATH;
-    }
-    if (fs.existsSync(BUNDLED_STREMIO_FFMPEG)) {
-        return BUNDLED_STREMIO_FFMPEG;
-    }
-    const localAppDataFfmpeg = process.env.LOCALAPPDATA
-        ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Stremio', 'ffmpeg.exe')
-        : '';
-    if (localAppDataFfmpeg && fs.existsSync(localAppDataFfmpeg)) {
-        return localAppDataFfmpeg;
-    }
-    return 'ffmpeg';
-};
+const subtitleSync = createSubtitleSyncService();
+const skipRefine = createSkipRefineService();
+const proxyAgent = new http.Agent({ keepAlive: true, maxSockets: 32, keepAliveMsecs: 15000 });
+const httpDiskCache = createHttpDiskCache({
+    getSettings: async () => {
+        const response = await fetch(`http://${STREMIO_SERVER_HOST}:${STREMIO_SERVER_PORT}/settings`, { signal: AbortSignal.timeout(1500) });
+        return response.ok ? (await response.json()).values : null;
+    },
+});
+let ffmpegQueue = Promise.resolve();
 
-const resolveFfprobePath = () => {
-    if (process.env.FFPROBE_PATH && fs.existsSync(process.env.FFPROBE_PATH)) {
-        return process.env.FFPROBE_PATH;
-    }
-    if (fs.existsSync(BUNDLED_STREMIO_FFPROBE)) {
-        return BUNDLED_STREMIO_FFPROBE;
-    }
-    const localAppDataFfprobe = process.env.LOCALAPPDATA
-        ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Stremio', 'ffprobe.exe')
-        : '';
-    if (localAppDataFfprobe && fs.existsSync(localAppDataFfprobe)) {
-        return localAppDataFfprobe;
-    }
-    return 'ffprobe';
-};
-
-const parseTimestampMs = (hoursPart, minutesPart, secondsPart, millisPart) => {
-    const hours = hoursPart ? Number.parseInt(hoursPart.slice(0, -1), 10) : 0;
-    const minutes = Number.parseInt(minutesPart, 10);
-    const seconds = Number.parseInt(secondsPart, 10);
-    const paddedMillis = millisPart.padEnd(3, '0');
-    const millis = Number.parseInt(paddedMillis, 10);
-
-    if (
-        !Number.isFinite(hours) ||
-        !Number.isFinite(minutes) ||
-        !Number.isFinite(seconds) ||
-        !Number.isFinite(millis) ||
-        minutes >= 60 ||
-        seconds >= 60
-    ) {
-        return null;
-    }
-
-    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis;
-};
-
-const parseSubtitleCues = (text) => {
-    if (typeof text !== 'string' || text.length === 0) {
-        return [];
-    }
-
-    const cues = [];
-    const lines = text.split(/\r?\n/);
-
-    for (const line of lines) {
-        if (!line.includes('-->')) {
-            continue;
+const runSerializedFfmpeg = (task, signal) => {
+    const queued = ffmpegQueue.then(async () => {
+        if (signal?.aborted) {
+            return { ok: false, reason: 'aborted' };
         }
-
-        const match = TIMESTAMP_LINE_RE.exec(line);
-        if (!match) {
-            continue;
-        }
-
-        const startMs = parseTimestampMs(match[1], match[2], match[3], match[4]);
-        const endMs = parseTimestampMs(match[5], match[6], match[7], match[8]);
-
-        if (startMs === null || endMs === null || endMs <= startMs) {
-            continue;
-        }
-
-        cues.push({ startMs, endMs });
-    }
-
-    return cues;
-};
-
-const computeMedian = (values) => {
-    if (values.length === 0) {
-        return 0;
-    }
-
-    const sorted = values.slice().sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-
-    return sorted.length % 2 === 1
-        ? sorted[mid]
-        : (sorted[mid - 1] + sorted[mid]) / 2;
-};
-
-const collectInlierDeltas = (refStarts, scaledTargetStarts, centerOffsetMs) => {
-    const inliers = [];
-    let i = 0;
-    let j = 0;
-
-    while (i < refStarts.length && j < scaledTargetStarts.length) {
-        const delta = refStarts[i] - scaledTargetStarts[j];
-        const err = delta - centerOffsetMs;
-
-        if (Math.abs(err) <= INLIER_TOLERANCE_MS) {
-            inliers.push(delta);
-            i += 1;
-            j += 1;
-        } else if (err < -INLIER_TOLERANCE_MS) {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-
-    return inliers;
-};
-
-const evaluateScale = (refStarts, targetStarts, scale, denom) => {
-    const scaledTargets = new Array(targetStarts.length);
-    for (let i = 0; i < targetStarts.length; i++) {
-        scaledTargets[i] = targetStarts[i] * scale;
-    }
-
-    const halfBins = Math.floor(MAX_OFFSET_MS / BIN_SIZE_MS);
-    const binCount = halfBins * 2 + 1;
-    const histogram = new Int32Array(binCount);
-
-    let lo = 0;
-    let hi = 0;
-    const targetLen = scaledTargets.length;
-
-    for (const refStart of refStarts) {
-        const minTarget = refStart - MAX_OFFSET_MS;
-        const maxTarget = refStart + MAX_OFFSET_MS;
-
-        while (lo < targetLen && scaledTargets[lo] < minTarget) {
-            lo += 1;
-        }
-        if (hi < lo) {
-            hi = lo;
-        }
-        while (hi < targetLen && scaledTargets[hi] <= maxTarget) {
-            hi += 1;
-        }
-
-        for (let j = lo; j < hi; j++) {
-            const delta = refStart - scaledTargets[j];
-            const bin = Math.round(delta / BIN_SIZE_MS) + halfBins;
-            if (bin >= 0 && bin < binCount) {
-                histogram[bin] += 1;
-            }
-        }
-    }
-
-    let bestBin = halfBins;
-    let bestScore = -1;
-    for (let b = 0; b < binCount; b++) {
-        const score =
-            histogram[b] +
-            (b > 0 ? histogram[b - 1] : 0) +
-            (b + 1 < binCount ? histogram[b + 1] : 0);
-        if (score > bestScore) {
-            bestScore = score;
-            bestBin = b;
-        }
-    }
-
-    if (bestScore <= 0) {
-        return { offsetMs: 0, scale, confidence: 0 };
-    }
-
-    const coarseOffsetMs = (bestBin - halfBins) * BIN_SIZE_MS;
-    const coarseInliers = collectInlierDeltas(refStarts, scaledTargets, coarseOffsetMs);
-    if (coarseInliers.length === 0) {
-        return { offsetMs: 0, scale, confidence: 0 };
-    }
-
-    const refinedOffsetMs = computeMedian(coarseInliers);
-    const refinedInliers = collectInlierDeltas(refStarts, scaledTargets, refinedOffsetMs);
-    const finalOffsetMs = refinedInliers.length > 0 ? computeMedian(refinedInliers) : refinedOffsetMs;
-    const inlierCount = refinedInliers.length > 0 ? refinedInliers.length : coarseInliers.length;
-    const confidence = Math.max(0, Math.min(1, inlierCount / denom));
-
-    return {
-        offsetMs: Math.round(finalOffsetMs),
-        scale,
-        confidence,
-    };
-};
-
-const alignCues = (reference, target) => {
-    if (!Array.isArray(reference) || !Array.isArray(target) || reference.length < MIN_CUES || target.length < MIN_CUES) {
-        return { offsetMs: 0, scale: 1, confidence: 0 };
-    }
-
-    const refStarts = reference
-        .map((cue) => cue.startMs)
-        .filter((ms) => Number.isFinite(ms))
-        .sort((a, b) => a - b);
-    const targetStarts = target
-        .map((cue) => cue.startMs)
-        .filter((ms) => Number.isFinite(ms))
-        .sort((a, b) => a - b);
-
-    if (refStarts.length < MIN_CUES || targetStarts.length < MIN_CUES) {
-        return { offsetMs: 0, scale: 1, confidence: 0 };
-    }
-
-    const denom = Math.min(refStarts.length, targetStarts.length);
-    let best = evaluateScale(refStarts, targetStarts, CANDIDATE_SCALES[0], denom);
-
-    for (let i = 1; i < CANDIDATE_SCALES.length; i++) {
-        const candidate = evaluateScale(refStarts, targetStarts, CANDIDATE_SCALES[i], denom);
-        const threshold = best.scale === 1 ? best.confidence + SCALE_ONE_TIE_MARGIN : best.confidence;
-        if (candidate.confidence > threshold) {
-            best = candidate;
-        }
-    }
-
-    return best;
-};
-
-const isValidHttpUrl = (value) => {
-    if (typeof value !== 'string') {
-        return false;
-    }
-    try {
-        const parsed = new URL(value);
-        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-    } catch {
-        return false;
-    }
+        return task();
+    });
+    ffmpegQueue = queued.catch(() => undefined);
+    return queued;
 };
 
 const getProxyCorsHeaders = (req) => {
@@ -420,335 +189,174 @@ const readJsonBody = (req) => new Promise((resolve, reject) => {
     req.on('error', reject);
 });
 
-const redecodeDoubleEncodedUtf8 = (text) => {
-    const bytes = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i++) {
-        const code = text.charCodeAt(i);
-        if (code <= 0xFF) {
-            bytes[i] = code;
-        } else {
-            const mapped = WINDOWS_1252_REVERSE.get(code);
-            if (mapped === undefined) {
-                return null;
+const statFile = async (filename) => {
+    const entry = await fs.promises.stat(filename, { throwIfNoEntry: false }).catch(() => null);
+    return entry?.isFile() ? entry : null;
+};
+
+const STATIC_MEM_CACHE = new Map();
+const STATIC_MEM_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+const STATIC_MEM_CACHE_MAX_FILE = 4 * 1024 * 1024;
+let staticMemCacheBytes = 0;
+
+const getCachedStaticBuffer = async (filePath, stat) => {
+    if (stat.size > STATIC_MEM_CACHE_MAX_FILE) return null;
+    const existing = STATIC_MEM_CACHE.get(filePath);
+    if (existing && existing.mtimeMs === stat.mtimeMs && existing.size === stat.size) {
+        return existing.buffer;
+    }
+    const buffer = await fs.promises.readFile(filePath);
+    if (existing) {
+        staticMemCacheBytes -= existing.buffer.length;
+        STATIC_MEM_CACHE.delete(filePath);
+    }
+    while (staticMemCacheBytes + buffer.length > STATIC_MEM_CACHE_MAX_BYTES && STATIC_MEM_CACHE.size > 0) {
+        const oldestKey = STATIC_MEM_CACHE.keys().next().value;
+        const oldest = STATIC_MEM_CACHE.get(oldestKey);
+        STATIC_MEM_CACHE.delete(oldestKey);
+        if (oldest) staticMemCacheBytes -= oldest.buffer.length;
+    }
+    STATIC_MEM_CACHE.set(filePath, { buffer, mtimeMs: stat.mtimeMs, size: stat.size });
+    staticMemCacheBytes += buffer.length;
+    return buffer;
+};
+
+const webServer = http.createServer(async (req, res) => {
+    try {
+        const reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
+        if (reqPath === '/service-worker.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+            const killSw = [
+                'self.addEventListener("install", () => self.skipWaiting());',
+                'self.addEventListener("activate", (event) => {',
+                '  event.waitUntil((async () => {',
+                '    const keys = await caches.keys();',
+                '    await Promise.all(keys.map((key) => caches.delete(key)));',
+                '    await self.registration.unregister();',
+                '    const clients = await self.clients.matchAll({ type: "window" });',
+                '    clients.forEach((client) => client.navigate(client.url));',
+                '  })());',
+                '});',
+            ].join('\n');
+            res.writeHead(200, {
+                'Content-Type': 'application/javascript; charset=utf-8',
+                'Cache-Control': 'no-store, no-cache, must-revalidate',
+                'Content-Length': Buffer.byteLength(killSw),
+            });
+            res.end(req.method === 'HEAD' ? undefined : killSw);
+            return;
+        }
+        if (reqPath === '/ratings/advisory' && req.method === 'GET') {
+            const params = new URL(req.url, 'http://localhost').searchParams;
+            const data = await lookupContentAdvisory({
+                imdbId: params.get('imdbId'),
+                type: params.get('type'),
+                episodeImdbId: params.get('episodeImdbId'),
+                episodeRating: params.get('episodeRating'),
+                rating: params.get('rating'),
+                officialDescriptors: params.getAll('descriptor'),
+                title: params.get('title'),
+                year: params.get('year'),
+                genres: params.getAll('genre'),
+                tmdbApiKey: typeof req.headers['x-tmdb-key'] === 'string' ? req.headers['x-tmdb-key'] : '',
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=60' });
+            res.end(JSON.stringify(data));
+            return;
+        }
+        if (reqPath === '/ratings/search' && req.method === 'GET') {
+            const params = new URL(req.url, 'http://localhost').searchParams;
+            const entity = params.get('entity');
+            const term = params.get('term') || '';
+            if (!['tvEpisode', 'movie'].includes(entity) || !term.trim() || term.length > 300) {
+                res.writeHead(400).end();
+                return;
             }
-            bytes[i] = mapped;
+            const query = new URLSearchParams({ country: 'US', limit: '10', entity, term });
+            const upstream = await fetch('https://itunes.apple.com/search?' + query, { signal: AbortSignal.timeout(3200) });
+            if (!upstream.ok) { res.writeHead(502).end(); return; }
+            const data = await upstream.json();
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=86400' });
+            res.end(JSON.stringify({ results: data.results ?? [] }));
+            return;
         }
-    }
-    try {
-        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        return ARABIC_SCRIPT_RE.test(decoded) ? decoded : null;
-    } catch {
-        return null;
-    }
-};
 
-const decodeSubtitleBytes = (rawBytes) => {
-    const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
-    let text;
-    try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    } catch {
-        return new TextDecoder('windows-1256').decode(bytes).replace(/^\uFEFF/, '');
-    }
-
-    text = text.replace(/^\uFEFF/, '');
-
-    if (ARABIC_MOJIBAKE_RE.test(text)) {
-        const fullFixed = redecodeDoubleEncodedUtf8(text);
-        if (fullFixed !== null) {
-            return fullFixed.replace(/^\uFEFF/, '');
+        let filePath = path.resolve(BUILD_DIR, `.${reqPath}`);
+        const relative = path.relative(BUILD_DIR, filePath);
+        if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+            res.writeHead(403).end();
+            return;
         }
-        return text
-            .split('\n')
-            .map((line) => (ARABIC_MOJIBAKE_RE.test(line) ? (redecodeDoubleEncodedUtf8(line) ?? line) : line))
-            .join('\n');
-    }
 
-    return text;
-};
-
-const fetchSubtitleBytes = async (subtitleUrl) => {
-    const subRes = await fetch(subtitleUrl, {
-        signal: AbortSignal.timeout(SUBTITLE_FETCH_TIMEOUT_MS),
-    });
-    if (!subRes.ok) {
-        throw new Error(`Failed to fetch subtitle: HTTP ${subRes.status}`);
-    }
-
-    const contentLengthHeader = subRes.headers.get('content-length');
-    if (contentLengthHeader) {
-        const declaredLength = Number.parseInt(contentLengthHeader, 10);
-        if (Number.isFinite(declaredLength) && declaredLength > MAX_SUBTITLE_BYTES) {
-            throw new Error('Subtitle file exceeds 5 MB limit');
+        let stat = await statFile(filePath);
+        if (!stat && !path.extname(relative)) {
+            filePath = path.join(BUILD_DIR, 'index.html');
+            stat = await statFile(filePath);
         }
-    }
-
-    if (!subRes.body) {
-        const buffer = Buffer.from(await subRes.arrayBuffer());
-        if (buffer.length > MAX_SUBTITLE_BYTES) {
-            throw new Error('Subtitle file exceeds 5 MB limit');
+        if (!stat) {
+            res.writeHead(404).end();
+            return;
         }
-        return buffer;
-    }
 
-    const reader = subRes.body.getReader();
-    const chunks = [];
-    let totalBytes = 0;
-
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
+        const ext = path.extname(filePath).toLowerCase();
+        const headers = {
+            'Content-Type': MIME[ext] || 'application/octet-stream',
+            'Cache-Control': /\.[0-9a-f]{8}\.js$/.test(relative) ? 'public, max-age=31536000, immutable' : 'no-cache',
+        };
+        if (/^\.(js|css|wasm)$/.test(ext) && stat.size >= 65536) {
+            headers.Vary = 'Accept-Encoding';
+            const accepted = new Map(String(req.headers['accept-encoding'] ?? '').toLowerCase().split(',').map((part) => {
+                const [encoding, weight] = part.trim().split(';');
+                return [encoding, weight ? Number(weight.trim().replace(/^q=/, '')) : 1];
+            }));
+            const variants = [['br', 'br'], ['gzip', 'gz']]
+                .map(([encoding, extension]) => ({ encoding, extension, weight: accepted.get(encoding) ?? accepted.get('*') ?? 0 }))
+                .sort((a, b) => b.weight - a.weight);
+            for (const { encoding, extension, weight } of variants) {
+                if (weight <= 0) continue;
+                const compressed = await statFile(`${filePath}.${extension}`);
+                if (!compressed) continue;
+                filePath += `.${extension}`;
+                stat = compressed;
+                headers['Content-Encoding'] = encoding;
                 break;
             }
-            if (value) {
-                totalBytes += value.byteLength;
-                if (totalBytes > MAX_SUBTITLE_BYTES) {
-                    await reader.cancel();
-                    throw new Error('Subtitle file exceeds 5 MB limit');
-                }
-                chunks.push(Buffer.from(value));
+        }
+
+        headers['Content-Length'] = stat.size;
+        const etag = `W/"${stat.size}-${stat.mtimeMs}-${headers['Content-Encoding'] ?? 'identity'}"`;
+        headers.ETag = etag;
+        if (req.headers['if-none-match'] === etag) {
+            delete headers['Content-Length'];
+            res.writeHead(304, headers).end();
+            return;
+        }
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') {
+            res.end();
+            return;
+        }
+        if (/^\.(html|js|css|wasm|br|gz|json|svg)$/.test(path.extname(filePath).toLowerCase())) {
+            const cachedBuf = await getCachedStaticBuffer(filePath, stat);
+            if (cachedBuf) {
+                res.end(cachedBuf);
+                return;
             }
         }
-    } finally {
-        reader.releaseLock();
+        const file = fs.createReadStream(filePath);
+        file.on('error', () => res.destroy());
+        res.once('close', () => file.destroy());
+        file.pipe(res);
+    } catch {
+        if (res.headersSent) res.destroy();
+        else res.writeHead(400).end();
     }
-
-    return Buffer.concat(chunks);
-};
-
-const fetchSubtitleText = async (subtitleUrl) => {
-    const bytes = await fetchSubtitleBytes(subtitleUrl);
-    return decodeSubtitleBytes(bytes);
-};
-
-const FFMPEG_PATH = resolveFfmpegPath();
-const FFPROBE_PATH = resolveFfprobePath();
-
-const probeTextSubtitleMap = (streamUrl) => new Promise((resolve, reject) => {
-    const args = [
-        '-v', 'error',
-        '-select_streams', 's',
-        '-show_entries', 'stream=index,codec_name:stream_tags=language',
-        '-of', 'json',
-        streamUrl,
-    ];
-    const child = spawn(FFPROBE_PATH, args, {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-    });
-
-    const stdoutChunks = [];
-    let stdoutBytes = 0;
-    let stderrText = '';
-    let settled = false;
-
-    const finishResolve = (value) => {
-        if (settled) {
-            return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        resolve(value);
-    };
-
-    const finishReject = (err) => {
-        if (settled) {
-            return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        reject(err);
-    };
-
-    const timer = setTimeout(() => {
-        try {
-            child.kill();
-        } catch {
-            // Ignore kill errors if process already exited.
-        }
-        finishReject(new Error('ffprobe subtitle probe timed out'));
-    }, FFPROBE_TIMEOUT_MS);
-
-    child.stdout.on('data', (chunk) => {
-        if (stdoutBytes >= MAX_SUBTITLE_BYTES) {
-            return;
-        }
-        const remaining = MAX_SUBTITLE_BYTES - stdoutBytes;
-        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-        stdoutChunks.push(slice);
-        stdoutBytes += slice.length;
-    });
-
-    child.stderr.on('data', (chunk) => {
-        if (stderrText.length < 16384) {
-            stderrText += chunk.toString('utf8');
-        }
-    });
-
-    child.on('error', (err) => {
-        if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) {
-            finishResolve('0:s:0');
-            return;
-        }
-        finishReject(err);
-    });
-
-    child.on('close', (code) => {
-        if (settled) {
-            return;
-        }
-        if (code !== 0) {
-            const err = new Error(stderrText.trim() || `ffprobe exited with code ${code}`);
-            if (NO_EMBEDDED_SUBTITLES_RE.test(stderrText)) {
-                err.code = 'NO_EMBEDDED_SUBTITLES';
-            }
-            finishReject(err);
-            return;
-        }
-
-        let parsed;
-        try {
-            const rawJson = Buffer.concat(stdoutChunks).toString('utf8');
-            parsed = rawJson ? JSON.parse(rawJson) : {};
-        } catch {
-            finishReject(new Error('Invalid ffprobe JSON output'));
-            return;
-        }
-
-        const chosenStream = pickTextSubtitleStream(parsed?.streams);
-        if (!chosenStream) {
-            const err = new Error('Stream contains no text-based subtitle tracks');
-            err.code = 'NO_EMBEDDED_SUBTITLES';
-            finishReject(err);
-            return;
-        }
-
-        finishResolve(`0:${chosenStream.index}`);
-    });
-});
-
-const extractEmbeddedSrt = async (streamUrl) => {
-    const mapSpec = await probeTextSubtitleMap(streamUrl);
-    return new Promise((resolve, reject) => {
-        const args = [
-            '-nostdin',
-            '-v', 'error',
-            '-t', '600',
-            '-i', streamUrl,
-            '-map', mapSpec,
-            '-f', 'srt',
-            'pipe:1',
-        ];
-        const child = spawn(FFMPEG_PATH, args, {
-            stdio: ['ignore', 'pipe', 'pipe'],
-            windowsHide: true,
-        });
-
-        const stdoutChunks = [];
-        let stdoutBytes = 0;
-        let stderrText = '';
-        let timedOut = false;
-        let settled = false;
-
-        const finishReject = (err) => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            clearTimeout(timer);
-            reject(err);
-        };
-
-        const finishResolve = (text) => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            clearTimeout(timer);
-            resolve(text);
-        };
-
-        const timer = setTimeout(() => {
-            timedOut = true;
-            try {
-                child.kill();
-            } catch {
-                // Ignore kill errors if process already exited.
-            }
-            const partial = Buffer.concat(stdoutChunks).toString('utf8');
-            if (parseSubtitleCues(partial).length >= MIN_CUES) {
-                finishResolve(partial);
-            } else {
-                finishReject(new Error('ffmpeg subtitle extraction timed out'));
-            }
-        }, FFMPEG_TIMEOUT_MS);
-
-        child.stdout.on('data', (chunk) => {
-            if (stdoutBytes >= MAX_SUBTITLE_BYTES) {
-                return;
-            }
-            const remaining = MAX_SUBTITLE_BYTES - stdoutBytes;
-            const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-            stdoutChunks.push(slice);
-            stdoutBytes += slice.length;
-        });
-
-        child.stderr.on('data', (chunk) => {
-            if (stderrText.length < 16384) {
-                stderrText += chunk.toString('utf8');
-            }
-        });
-
-        child.on('error', (err) => {
-            finishReject(err);
-        });
-
-        child.on('close', (code) => {
-            if (settled) {
-                return;
-            }
-            const output = Buffer.concat(stdoutChunks).toString('utf8');
-            if (code === 0 || (timedOut && parseSubtitleCues(output).length >= MIN_CUES)) {
-                finishResolve(output);
-            } else {
-                const err = new Error(stderrText.trim() || `ffmpeg exited with code ${code}`);
-                if (NO_EMBEDDED_SUBTITLES_RE.test(stderrText)) {
-                    err.code = 'NO_EMBEDDED_SUBTITLES';
-                }
-                finishReject(err);
-            }
-        });
-    });
-};
-
-const webServer = http.createServer((req, res) => {
-    const reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
-    let filePath = path.join(BUILD_DIR, reqPath === '/' ? 'index.html' : reqPath);
-
-    if (!filePath.startsWith(BUILD_DIR)) {
-        res.writeHead(403);
-        res.end('Forbidden');
-        return;
-    }
-
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(BUILD_DIR, 'index.html');
-    }
-
-    const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
-    });
-    fs.createReadStream(filePath).pipe(res);
 });
 
 webServer.listen(PORT, '127.0.0.1', () => {
-    console.log(`Stremio Nuvio-Edition UI serving at http://localhost:${PORT}/`);
+    console.log(`Stremio Nuvio-Edition UI serving at http://localhost:${webServer.address().port}/`);
 });
 
-// Zero-copy CORS proxy for local Stremio streaming server (11471 -> 11470) + ffmpeg cue-align /health & /sync
+// Zero-copy CORS proxy for local Stremio streaming server (11471 -> 11470) + helper routes
 const proxyServer = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '*';
     if (req.method === 'OPTIONS') {
@@ -774,6 +382,36 @@ const proxyServer = http.createServer(async (req, res) => {
         return;
     }
 
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/disk-media') {
+        const webPort = webServer.address()?.port;
+        if (![ `http://localhost:${webPort}`, `http://127.0.0.1:${webPort}` ].includes(req.headers.origin)) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            let body = '';
+            for await (const chunk of req) {
+                body += chunk;
+                if (body.length > 16384) throw new Error('Media URL too long');
+            }
+            const { url } = JSON.parse(body);
+            const token = typeof url === 'string' && await httpDiskCache.register(url, AbortSignal.timeout(2900));
+            sendJson(req, res, 200, {
+                url: token ? `http://127.0.0.1:${proxyServer.address().port}/disk-media/${token}` : null,
+                filename: token ? httpDiskCache.filename(token) : undefined,
+            });
+        } catch {
+            if (!res.destroyed) sendJson(req, res, 200, { url: null });
+        }
+        return;
+    }
+
+    const diskMedia = parsedUrl && /^\/disk-media\/([0-9a-f-]{36})$/.exec(parsedUrl.pathname);
+    if (diskMedia && ['GET', 'HEAD'].includes(req.method)) {
+        await httpDiskCache.serve(diskMedia[1], req, res, getProxyCorsHeaders(req));
+        return;
+    }
+
     if (parsedUrl && req.method === 'GET' && parsedUrl.pathname === '/fillers') {
         const title = parsedUrl.searchParams.get('title') || '';
         try {
@@ -792,9 +430,7 @@ const proxyServer = http.createServer(async (req, res) => {
         }
 
         try {
-            const rawBytes = await fetchSubtitleBytes(targetUrl);
-            const decodedText = decodeSubtitleBytes(rawBytes);
-            const cleanText = normalizeAssSubtitle(decodedText);
+            const cleanText = await subtitleSync.fetchNormalizedSubtitle(targetUrl);
             const body = Buffer.from(`\uFEFF${cleanText}`, 'utf8');
             res.writeHead(200, {
                 ...getProxyCorsHeaders(req),
@@ -812,7 +448,673 @@ const proxyServer = http.createServer(async (req, res) => {
         return;
     }
 
+    if (parsedUrl && req.method === 'GET' && parsedUrl.pathname === '/embedded-subtitle-style') {
+        const origin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (origin !== `http://localhost:${webPort}` && origin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        const { searchParams } = parsedUrl;
+        const input = searchParams.get('url');
+        const index = searchParams.get('index') ?? '';
+        const ordinal = searchParams.get('ordinal');
+        const from = Number(searchParams.get('from'));
+        if (!isValidHttpUrl(input) || !/^(?:s:)?\d{1,5}$/.test(index) ||
+            (ordinal !== null && !/^s:\d{1,5}$/.test(ordinal)) ||
+            !Number.isSafeInteger(from) || from < 0 || from > 21_600_000) {
+            sendJson(req, res, 400, { ok: false });
+            return;
+        }
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        // Keep cues that begin shortly before the window and preserve their media timestamps.
+        const seekSeconds = Math.max(0, from / 1000 - 10);
+        const endSeconds = from / 1000 + 60;
+        const extract = (streamIndex) => execute(resolveFfmpegPath(), [
+            '-nostdin', '-v', 'error', '-protocol_whitelist', 'http,https,tcp,tls,crypto',
+            '-copyts', '-start_at_zero', '-ss', String(seekSeconds), '-i', input, '-to', String(endSeconds),
+            '-map', `0:${streamIndex}`, '-c:s', 'srt', '-f', 'srt', 'pipe:1',
+        ], { timeout: 12000, signal: controller.signal, maxBuffer: 512 * 1024, windowsHide: true });
+        try {
+            const { stdout } = await extract(index).catch((error) => {
+                const wrongStream = /matches no streams|does not contain any stream|subtitle encoding currently only possible/i.test(error.stderr ?? '');
+                if (wrongStream && ordinal && ordinal !== index && !controller.signal.aborted) {
+                    return extract(ordinal);
+                }
+                throw error;
+            });
+            res.writeHead(200, { ...getProxyCorsHeaders(req), 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, max-age=300' });
+            res.end(stdout);
+        } catch {
+            if (!controller.signal.aborted) sendJson(req, res, 502, { ok: false });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/subtitle-font') {
+        const reqOrigin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (reqOrigin && reqOrigin !== `http://localhost:${webPort}` && reqOrigin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const rawName = String(req.headers['x-font-name'] || 'CustomFont').trim();
+            const safeBase = rawName.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 80) || 'CustomFont';
+            const chunks = [];
+            let total = 0;
+            await new Promise((resolve, reject) => {
+                req.on('data', (chunk) => {
+                    total += chunk.length;
+                    if (total > MAX_FONT_BODY_BYTES) {
+                        reject(new Error('Font too large'));
+                        req.destroy();
+                        return;
+                    }
+                    chunks.push(chunk);
+                });
+                req.on('end', resolve);
+                req.on('error', reject);
+            });
+            const bytes = Buffer.concat(chunks);
+            if (bytes.length < 16) {
+                sendJson(req, res, 400, { ok: false, error: 'Empty font payload' });
+                return;
+            }
+            const ext = bytes.subarray(0, 4).toString('ascii') === 'OTTO' ? '.otf' : '.ttf';
+            await fs.promises.mkdir(MPV_FONTS_DIR, { recursive: true });
+            const fileName = safeBase.endsWith(ext) ? safeBase : `${safeBase}${ext}`;
+            const filePath = path.join(MPV_FONTS_DIR, fileName);
+            await fs.promises.writeFile(filePath, bytes);
+            // Derive a readable font family name (e.g. "IBMPlexSansArabic-Medium" -> "IBM Plex Sans Arabic")
+            const fontName = rawName
+                .replace(/\.[^.]+$/, '')
+                .replace(/[-_](?:Thin|ExtraLight|Light|Regular|Medium|SemiBold|Bold|ExtraBold|Black|Italic|VariableFont.*)$/i, '')
+                .replace(/([a-z])([A-Z])/g, '$1 $2')
+                .replace(/[_-]+/g, ' ')
+                .trim() || safeBase;
+            sendJson(req, res, 200, { ok: true, dir: MPV_FONTS_DIR, fontName, filePath });
+        } catch {
+            sendJson(req, res, 502, { ok: false });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/trakt/sync') {
+        const reqOrigin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (reqOrigin && reqOrigin !== `http://localhost:${webPort}` && reqOrigin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { endpoint, method = 'GET', token, payload } = body ?? {};
+            const cleanEndpoint = typeof endpoint === 'string' ? endpoint.trim().replace(/^\/+/, '') : '';
+            const upperMethod = typeof method === 'string' ? method.toUpperCase() : 'GET';
+            if (!TRAKT_SYNC_ENDPOINTS.has(cleanEndpoint) || !['GET', 'POST'].includes(upperMethod) || typeof token !== 'string' || !token.trim()) {
+                sendJson(req, res, 400, { ok: false, error: 'Invalid Trakt sync request' });
+                return;
+            }
+            const query = upperMethod === 'GET' && cleanEndpoint.startsWith('sync/playback/') ? '?limit=100' : '';
+            const headers = {
+                'Authorization': `Bearer ${token.trim()}`,
+                'trakt-api-version': '2',
+                'trakt-api-key': TRAKT_CLIENT_ID,
+                'User-Agent': 'Stremio/5.0.0',
+            };
+            const fetchInit = {
+                method: upperMethod,
+                headers,
+                signal: AbortSignal.timeout(10000),
+            };
+            if (upperMethod === 'POST') {
+                headers['Content-Type'] = 'application/json';
+                fetchInit.body = JSON.stringify(payload ?? {});
+            }
+            const upstream = await fetch(`https://api.trakt.tv/${cleanEndpoint}${query}`, fetchInit);
+            if (!upstream.ok) {
+                sendJson(req, res, upstream.status, { ok: false, status: upstream.status, data: null });
+                return;
+            }
+            const data = await upstream.json().catch(() => null);
+            sendJson(req, res, 200, { ok: true, status: upstream.status, data });
+        } catch {
+            sendJson(req, res, 502, { ok: false, data: null });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/trakt/scrobble') {
+        const reqOrigin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (reqOrigin && reqOrigin !== `http://localhost:${webPort}` && reqOrigin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { action, token, payload } = body ?? {};
+            if (!['start', 'pause', 'stop'].includes(action) || typeof token !== 'string' || !token.trim() || !payload || typeof payload !== 'object') {
+                sendJson(req, res, 400, { ok: false, error: 'Invalid Trakt scrobble request' });
+                return;
+            }
+            const upstream = await fetch(`https://api.trakt.tv/scrobble/${action}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token.trim()}`,
+                    'trakt-api-version': '2',
+                    'trakt-api-key': TRAKT_CLIENT_ID,
+                    'User-Agent': 'Stremio/5.0.0',
+                },
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(8000),
+            });
+            sendJson(req, res, upstream.ok ? 200 : upstream.status, { ok: upstream.ok, status: upstream.status });
+        } catch {
+            sendJson(req, res, 502, { ok: false, reason: 'trakt_scrobble_failed' });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/trakt/playback') {
+        const reqOrigin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (reqOrigin && reqOrigin !== `http://localhost:${webPort}` && reqOrigin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { resource, token } = body ?? {};
+            if (!['movies', 'episodes'].includes(resource) || typeof token !== 'string' || !token.trim()) {
+                sendJson(req, res, 400, { ok: false, error: 'Invalid Trakt playback request' });
+                return;
+            }
+            const upstream = await fetch(`https://api.trakt.tv/sync/playback/${resource}?limit=100`, {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${token.trim()}`,
+                    'trakt-api-version': '2',
+                    'trakt-api-key': TRAKT_CLIENT_ID,
+                    'User-Agent': 'Stremio/5.0.0',
+                },
+                signal: AbortSignal.timeout(8000),
+            });
+            if (!upstream.ok) {
+                sendJson(req, res, upstream.status, { ok: false, items: [] });
+                return;
+            }
+            const items = await upstream.json();
+            sendJson(req, res, 200, { ok: true, items: Array.isArray(items) ? items : [] });
+        } catch {
+            sendJson(req, res, 502, { ok: false, items: [] });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/trakt/comments') {
+        if (!isAllowedLocalOrigin(req)) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { action = 'list', mediaType = 'movie', imdbId, season, episode, sort = 'likes', token, comment, spoiler = false, commentId } = body ?? {};
+            const baseHeaders = {
+                'trakt-api-version': '2',
+                'trakt-api-key': TRAKT_CLIENT_ID,
+                'User-Agent': 'Stremio/5.0.0',
+            };
+            if (typeof token === 'string' && token.trim()) {
+                baseHeaders['Authorization'] = `Bearer ${token.trim()}`;
+            }
+
+            if (action === 'list') {
+                const cleanId = typeof imdbId === 'string' ? imdbId.trim() : '';
+                const safeSort = ['likes', 'newest', 'highest'].includes(sort) ? sort : 'likes';
+                if (!IMDB_ID_RE.test(cleanId)) {
+                    sendJson(req, res, 400, { ok: false, comments: [], error: 'Valid imdbId required' });
+                    return;
+                }
+                let traktPath = '';
+                if (mediaType === 'movie') {
+                    traktPath = `movies/${cleanId}/comments/${safeSort}?limit=30&extended=full`;
+                } else if (mediaType === 'episode' && Number.isFinite(Number(season)) && Number.isFinite(Number(episode))) {
+                    traktPath = `shows/${cleanId}/seasons/${Math.trunc(Number(season))}/episodes/${Math.trunc(Number(episode))}/comments/${safeSort}?limit=30&extended=full`;
+                } else {
+                    traktPath = `shows/${cleanId}/comments/${safeSort}?limit=30&extended=full`;
+                }
+                const upstream = await fetch(`https://api.trakt.tv/${traktPath}`, {
+                    method: 'GET',
+                    headers: baseHeaders,
+                    signal: AbortSignal.timeout(10000),
+                });
+                if (!upstream.ok) {
+                    sendJson(req, res, upstream.status, { ok: false, status: upstream.status, comments: [] });
+                    return;
+                }
+                const comments = await upstream.json().catch(() => []);
+                sendJson(req, res, 200, { ok: true, comments: Array.isArray(comments) ? comments : [] });
+                return;
+            }
+
+            if (action === 'post') {
+                const cleanId = typeof imdbId === 'string' ? imdbId.trim() : '';
+                const cleanComment = typeof comment === 'string' ? comment.trim() : '';
+                if (!baseHeaders['Authorization'] || !IMDB_ID_RE.test(cleanId) || cleanComment.length === 0 || cleanComment.length > 4000) {
+                    sendJson(req, res, 400, { ok: false, error: 'Valid Trakt auth, imdbId, and comment required' });
+                    return;
+                }
+                let postBody = null;
+                if (mediaType === 'movie') {
+                    postBody = { movie: { ids: { imdb: cleanId } }, comment: cleanComment, spoiler: Boolean(spoiler) };
+                } else if (mediaType === 'episode' && Number.isFinite(Number(season)) && Number.isFinite(Number(episode))) {
+                    const epRes = await fetch(
+                        `https://api.trakt.tv/shows/${cleanId}/seasons/${Math.trunc(Number(season))}/episodes/${Math.trunc(Number(episode))}`,
+                        { method: 'GET', headers: baseHeaders, signal: AbortSignal.timeout(8000) }
+                    );
+                    const epData = epRes.ok ? await epRes.json().catch(() => null) : null;
+                    if (!epData?.ids) {
+                        sendJson(req, res, 404, { ok: false, error: 'Episode not found on Trakt' });
+                        return;
+                    }
+                    postBody = { episode: { ids: epData.ids }, comment: cleanComment, spoiler: Boolean(spoiler) };
+                } else {
+                    postBody = { show: { ids: { imdb: cleanId } }, comment: cleanComment, spoiler: Boolean(spoiler) };
+                }
+                const upstream = await fetch('https://api.trakt.tv/comments', {
+                    method: 'POST',
+                    headers: { ...baseHeaders, 'Content-Type': 'application/json' },
+                    body: JSON.stringify(postBody),
+                    signal: AbortSignal.timeout(10000),
+                });
+                const data = await upstream.json().catch(() => null);
+                sendJson(req, res, upstream.ok ? 200 : upstream.status, { ok: upstream.ok, status: upstream.status, data });
+                return;
+            }
+
+            if (action === 'like') {
+                const numericId = Number(commentId);
+                if (!baseHeaders['Authorization'] || !Number.isInteger(numericId) || numericId <= 0) {
+                    sendJson(req, res, 400, { ok: false, error: 'Valid Trakt auth and commentId required' });
+                    return;
+                }
+                const upstream = await fetch(`https://api.trakt.tv/comments/${numericId}/like`, {
+                    method: 'POST',
+                    headers: baseHeaders,
+                    signal: AbortSignal.timeout(8000),
+                });
+                sendJson(req, res, upstream.ok ? 200 : upstream.status, { ok: upstream.ok, status: upstream.status });
+                return;
+            }
+
+            sendJson(req, res, 400, { ok: false, error: 'Unsupported Trakt comments action' });
+        } catch {
+            sendJson(req, res, 502, { ok: false, comments: [] });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/mdblist/ratings') {
+        if (!isAllowedLocalOrigin(req)) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { apiKey, mode = 'single', mediaType = 'movie', imdbId, imdbIds } = body ?? {};
+            const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+            if (!cleanKey) {
+                sendJson(req, res, 400, { ok: false, error: 'MDBList apiKey required' });
+                return;
+            }
+
+            if (mode === 'single') {
+                const cleanId = typeof imdbId === 'string' ? imdbId.trim() : '';
+                if (!IMDB_ID_RE.test(cleanId)) {
+                    sendJson(req, res, 400, { ok: false, error: 'Valid imdbId required' });
+                    return;
+                }
+                const cacheKey = `mdblist:single:${cleanId}`;
+                const cached = getApiCache(cacheKey);
+                if (cached !== undefined) {
+                    sendJson(req, res, 200, { ok: true, data: cached });
+                    return;
+                }
+                const upstream = await fetch(
+                    `https://api.mdblist.com/?apikey=${encodeURIComponent(cleanKey)}&i=${encodeURIComponent(cleanId)}`,
+                    { method: 'GET', signal: AbortSignal.timeout(9000) }
+                );
+                if (!upstream.ok) {
+                    sendJson(req, res, upstream.status, { ok: false, data: null });
+                    return;
+                }
+                const data = await upstream.json().catch(() => null);
+                if (data && data.response !== false) {
+                    setApiCache(cacheKey, data);
+                }
+                sendJson(req, res, 200, { ok: true, data });
+                return;
+            }
+
+            if (mode === 'batch') {
+                const rawList = Array.isArray(imdbIds) ? imdbIds : [];
+                const cleanIds = Array.from(new Set(
+                    rawList.filter((id) => typeof id === 'string' && IMDB_ID_RE.test(id.trim())).map((id) => id.trim())
+                )).slice(0, 200);
+                if (cleanIds.length === 0) {
+                    sendJson(req, res, 200, { ok: true, items: {} });
+                    return;
+                }
+                const items = {};
+                const uncached = [];
+                for (const id of cleanIds) {
+                    const cached = getApiCache(`mdblist:single:${id}`);
+                    if (cached !== undefined) {
+                        items[id] = cached;
+                    } else {
+                        uncached.push(id);
+                    }
+                }
+                if (uncached.length > 0) {
+                    const kind = mediaType === 'movie' ? 'movie' : 'show';
+                    let batchWorked = false;
+                    try {
+                        const batchRes = await fetch(
+                            `https://api.mdblist.com/imdb/${kind}?apikey=${encodeURIComponent(cleanKey)}`,
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ ids: uncached, append_to_response: ['ratings'] }),
+                                signal: AbortSignal.timeout(10000),
+                            }
+                        );
+                        if (batchRes.ok) {
+                            const list = await batchRes.json().catch(() => null);
+                            if (Array.isArray(list)) {
+                                batchWorked = true;
+                                for (const entry of list) {
+                                    const entryId = entry?.ids?.imdb || entry?.imdbid || entry?.imdb_id;
+                                    if (typeof entryId === 'string' && IMDB_ID_RE.test(entryId)) {
+                                        setApiCache(`mdblist:single:${entryId}`, entry);
+                                        items[entryId] = entry;
+                                    }
+                                }
+                            }
+                        }
+                    } catch { /* fall back to single lookups */ }
+
+                    if (!batchWorked) {
+                        const fallbackIds = uncached.slice(0, 20);
+                        const concurrency = 5;
+                        let cursor = 0;
+                        const worker = async () => {
+                            while (cursor < fallbackIds.length) {
+                                const id = fallbackIds[cursor++];
+                                try {
+                                    const singleRes = await fetch(
+                                        `https://api.mdblist.com/?apikey=${encodeURIComponent(cleanKey)}&i=${encodeURIComponent(id)}`,
+                                        { method: 'GET', signal: AbortSignal.timeout(7000) }
+                                    );
+                                    if (singleRes.ok) {
+                                        const data = await singleRes.json().catch(() => null);
+                                        if (data && data.response !== false) {
+                                            setApiCache(`mdblist:single:${id}`, data);
+                                            items[id] = data;
+                                        }
+                                    }
+                                } catch { /* skip failed item */ }
+                            }
+                        };
+                        await Promise.all(Array.from({ length: Math.min(concurrency, fallbackIds.length) }, worker));
+                    }
+                }
+                sendJson(req, res, 200, { ok: true, items });
+                return;
+            }
+
+            sendJson(req, res, 400, { ok: false, error: 'Unsupported MDBList mode' });
+        } catch {
+            sendJson(req, res, 502, { ok: false, items: {} });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/tmdb/reviews') {
+        if (!isAllowedLocalOrigin(req)) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { apiKey, imdbId, mediaType = 'movie' } = body ?? {};
+            const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+            const cleanId = typeof imdbId === 'string' ? imdbId.trim() : '';
+            if (!cleanKey || !IMDB_ID_RE.test(cleanId)) {
+                sendJson(req, res, 400, { ok: false, reviews: [], error: 'Valid TMDB apiKey and imdbId required' });
+                return;
+            }
+            const cacheKey = `tmdb:reviews:${cleanId}`;
+            const cached = getApiCache(cacheKey);
+            if (cached !== undefined) {
+                sendJson(req, res, 200, { ok: true, ...cached });
+                return;
+            }
+            const isBearer = cleanKey.length > 50 || cleanKey.startsWith('eyJ');
+            const headers = isBearer ? { 'Authorization': `Bearer ${cleanKey}` } : {};
+            const authQuery = isBearer ? '' : `&api_key=${encodeURIComponent(cleanKey)}`;
+            const findRes = await fetch(
+                `https://api.themoviedb.org/3/find/${encodeURIComponent(cleanId)}?external_source=imdb_id${authQuery}`,
+                { method: 'GET', headers, signal: AbortSignal.timeout(8000) }
+            );
+            if (!findRes.ok) {
+                sendJson(req, res, findRes.status, { ok: false, reviews: [] });
+                return;
+            }
+            const findData = await findRes.json().catch(() => null);
+            const movieHit = Array.isArray(findData?.movie_results) ? findData.movie_results[0] : null;
+            const tvHit = Array.isArray(findData?.tv_results) ? findData.tv_results[0] : null;
+            const hit = mediaType === 'movie' ? (movieHit || tvHit) : (tvHit || movieHit);
+            const kind = hit === movieHit && movieHit ? 'movie' : 'tv';
+            if (!hit?.id) {
+                const emptyResult = { tmdbId: null, voteAverage: null, voteCount: 0, reviews: [] };
+                setApiCache(cacheKey, emptyResult);
+                sendJson(req, res, 200, { ok: true, ...emptyResult });
+                return;
+            }
+            const reviewsRes = await fetch(
+                `https://api.themoviedb.org/3/${kind}/${hit.id}/reviews?language=en-US&page=1${authQuery}`,
+                { method: 'GET', headers, signal: AbortSignal.timeout(8000) }
+            );
+            const reviewsData = reviewsRes.ok ? await reviewsRes.json().catch(() => null) : null;
+            const payload = {
+                tmdbId: hit.id,
+                voteAverage: typeof hit.vote_average === 'number' ? hit.vote_average : null,
+                voteCount: typeof hit.vote_count === 'number' ? hit.vote_count : 0,
+                reviews: Array.isArray(reviewsData?.results) ? reviewsData.results : [],
+            };
+            setApiCache(cacheKey, payload);
+            sendJson(req, res, 200, { ok: true, ...payload });
+        } catch {
+            sendJson(req, res, 502, { ok: false, reviews: [] });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/animeskip/segments') {
+        if (!isAllowedLocalOrigin(req)) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { clientId, showTitle, season, episode, absoluteEpisode, durationSec } = body ?? {};
+            const cleanClientId = typeof clientId === 'string' ? clientId.trim() : '';
+            const cleanTitle = typeof showTitle === 'string' ? showTitle.trim() : '';
+            if (!cleanClientId || !cleanTitle) {
+                sendJson(req, res, 400, { ok: false, segments: [] });
+                return;
+            }
+            const cacheKey = `animeskip:${normalizeAnimeSkipName(cleanTitle)}|${season ?? ''}|${episode ?? ''}|${absoluteEpisode ?? ''}`;
+            const cached = getApiCache(cacheKey);
+            if (cached !== undefined) {
+                sendJson(req, res, 200, { ok: true, segments: cached });
+                return;
+            }
+            const gqlHeaders = {
+                'Content-Type': 'application/json',
+                'X-Client-ID': cleanClientId,
+            };
+            const showRes = await fetch('https://api.anime-skip.com/graphql', {
+                method: 'POST',
+                headers: gqlHeaders,
+                body: JSON.stringify({
+                    query: 'query ($search: String!) { searchShows(search: $search, limit: 8) { id name originalName } }',
+                    variables: { search: cleanTitle },
+                }),
+                signal: AbortSignal.timeout(7000),
+            });
+            if (!showRes.ok) {
+                sendJson(req, res, showRes.status, { ok: false, segments: [] });
+                return;
+            }
+            const showJson = await showRes.json().catch(() => null);
+            const shows = Array.isArray(showJson?.data?.searchShows) ? showJson.data.searchShows : [];
+            const targetNorm = normalizeAnimeSkipName(cleanTitle);
+            const bestShow = shows.find((s) =>
+                normalizeAnimeSkipName(s?.name) === targetNorm || normalizeAnimeSkipName(s?.originalName) === targetNorm
+            ) || shows[0];
+            if (!bestShow?.id) {
+                setApiCache(cacheKey, []);
+                sendJson(req, res, 200, { ok: true, segments: [] });
+                return;
+            }
+            const epRes = await fetch('https://api.anime-skip.com/graphql', {
+                method: 'POST',
+                headers: gqlHeaders,
+                body: JSON.stringify({
+                    query: 'query ($showId: ID!) { findEpisodesByShowId(showId: $showId) { season number absoluteNumber name timestamps { at type { name } } } }',
+                    variables: { showId: bestShow.id },
+                }),
+                signal: AbortSignal.timeout(8000),
+            });
+            if (!epRes.ok) {
+                sendJson(req, res, epRes.status, { ok: false, segments: [] });
+                return;
+            }
+            const epJson = await epRes.json().catch(() => null);
+            const episodes = Array.isArray(epJson?.data?.findEpisodesByShowId) ? epJson.data.findEpisodesByShowId : [];
+            const absStr = Number.isFinite(Number(absoluteEpisode)) ? String(Math.trunc(Number(absoluteEpisode))) : null;
+            const seasonStr = Number.isFinite(Number(season)) ? String(Math.trunc(Number(season))) : null;
+            const epStr = Number.isFinite(Number(episode)) ? String(Math.trunc(Number(episode))) : null;
+            const matchedEpisode =
+                (absStr && episodes.find((e) => String(e?.absoluteNumber ?? '') === absStr)) ||
+                (seasonStr && epStr && episodes.find((e) => String(e?.season ?? '') === seasonStr && String(e?.number ?? '') === epStr)) ||
+                (epStr && episodes.find((e) => String(e?.number ?? '') === epStr)) ||
+                null;
+            const segments = matchedEpisode
+                ? convertAnimeSkipTimestamps(matchedEpisode.timestamps, typeof durationSec === 'number' ? durationSec : null)
+                : [];
+            setApiCache(cacheKey, segments);
+            sendJson(req, res, 200, { ok: true, segments });
+        } catch {
+            sendJson(req, res, 502, { ok: false, segments: [] });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/introdb/segments') {
+        if (!isAllowedLocalOrigin(req)) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req);
+            const { imdbId, season, episode, durationSec, episodeTitle, apiKey } = body ?? {};
+            const cleanId = typeof imdbId === 'string' ? imdbId.trim() : '';
+            if (!IMDB_ID_RE.test(cleanId)) {
+                sendJson(req, res, 400, { ok: false, theIntroDb: null, introDbApp: null });
+                return;
+            }
+            const headers = {};
+            const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+            if (cleanKey) {
+                headers['X-API-Key'] = cleanKey;
+                headers['Authorization'] = `Bearer ${cleanKey}`;
+            }
+            const v4Params = new URLSearchParams({ imdb_id: cleanId });
+            const appParams = new URLSearchParams({ imdb_id: cleanId });
+            if (Number.isFinite(Number(season))) {
+                v4Params.set('season', String(Math.trunc(Number(season))));
+                appParams.set('season', String(Math.trunc(Number(season))));
+            }
+            if (Number.isFinite(Number(episode))) {
+                v4Params.set('episode', String(Math.trunc(Number(episode))));
+                appParams.set('episode', String(Math.trunc(Number(episode))));
+            }
+            if (typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 60) {
+                v4Params.set('duration_ms', String(Math.round(durationSec * 1000)));
+                v4Params.set('details', 'true');
+            }
+            if (typeof episodeTitle === 'string' && episodeTitle.trim() && Number.isFinite(Number(episode))) {
+                v4Params.set('episode_title', episodeTitle.trim());
+            }
+            const [v4Res, appRes] = await Promise.all([
+                fetch(`https://api.theintrodb.org/v4/media?${v4Params.toString()}`, { method: 'GET', headers, signal: AbortSignal.timeout(5000) }).catch(() => null),
+                fetch(`https://api.introdb.app/segments?${appParams.toString()}`, { method: 'GET', headers, signal: AbortSignal.timeout(5000) }).catch(() => null),
+            ]);
+            const theIntroDb = v4Res && v4Res.ok ? await v4Res.json().catch(() => null) : null;
+            const introDbApp = appRes && appRes.ok ? await appRes.json().catch(() => null) : null;
+            sendJson(req, res, 200, { ok: true, theIntroDb, introDbApp });
+        } catch {
+            sendJson(req, res, 502, { ok: false, theIntroDb: null, introDbApp: null });
+        }
+        return;
+    }
+
+    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/skip-refine') {
+        const reqOrigin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (reqOrigin && reqOrigin !== `http://localhost:${webPort}` && reqOrigin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        try {
+            const body = await readJsonBody(req);
+            const { streamUrl, durationSec, segments } = body ?? {};
+            if (!isValidHttpUrl(streamUrl)) {
+                sendJson(req, res, 400, { ok: false, error: 'Valid http(s) streamUrl is required' });
+                return;
+            }
+            const response = await runSerializedFfmpeg(() => skipRefine.refineSkipSegments({
+                streamUrl,
+                durationSec: typeof durationSec === 'number' && Number.isFinite(durationSec) ? durationSec : null,
+                segments: Array.isArray(segments) ? segments : [],
+                signal: controller.signal,
+            }), controller.signal);
+            if (!controller.signal.aborted) sendJson(req, res, 200, response);
+        } catch {
+            if (!controller.signal.aborted) sendJson(req, res, 502, { ok: false, reason: 'skip_refine_failed' });
+        } finally {
+            controller.abort();
+        }
+        return;
+    }
+
     if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/sync') {
+        const reqOrigin = req.headers.origin;
+        const webPort = webServer.address()?.port ?? PORT;
+        if (reqOrigin && reqOrigin !== `http://localhost:${webPort}` && reqOrigin !== `http://127.0.0.1:${webPort}`) {
+            sendJson(req, res, 403, { ok: false });
+            return;
+        }
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
         try {
             const body = await readJsonBody(req);
             const { streamUrl, subtitleUrl } = body ?? {};
@@ -822,57 +1124,22 @@ const proxyServer = http.createServer(async (req, res) => {
                 return;
             }
 
-            let embeddedSrt;
-            let externalSub;
-            try {
-                [embeddedSrt, externalSub] = await Promise.all([
-                    extractEmbeddedSrt(streamUrl),
-                    fetchSubtitleText(subtitleUrl),
-                ]);
-            } catch (err) {
-                if (err && err.code === 'NO_EMBEDDED_SUBTITLES') {
-                    sendJson(req, res, 200, { ok: false, reason: 'no_embedded_subtitles' });
-                    return;
-                }
-                throw err;
-            }
-
-            const referenceCues = parseSubtitleCues(embeddedSrt);
-            if (referenceCues.length === 0) {
-                sendJson(req, res, 200, { ok: false, reason: 'no_embedded_subtitles' });
-                return;
-            }
-
-            const targetCues = parseSubtitleCues(externalSub);
-
-            if (referenceCues.length < MIN_CUES || targetCues.length < MIN_CUES) {
-                sendJson(req, res, 422, {
-                    ok: false,
-                    error: 'Insufficient subtitle cues for alignment',
-                    referenceCues: referenceCues.length,
-                    targetCues: targetCues.length,
-                });
-                return;
-            }
-
-            const result = alignCues(referenceCues, targetCues);
-            sendJson(req, res, 200, {
-                ok: true,
-                offsetMs: result.offsetMs,
-                scale: result.scale,
-                confidence: result.confidence,
-            });
-        } catch (error) {
-            sendJson(req, res, 500, {
-                ok: false,
-                error: error instanceof Error ? error.message : 'Sync failed',
-            });
+            const response = await runSerializedFfmpeg(
+                () => subtitleSync.syncSubtitle({ streamUrl, subtitleUrl, signal: controller.signal }),
+                controller.signal
+            );
+            if (!controller.signal.aborted) sendJson(req, res, 200, response);
+        } catch {
+            if (!controller.signal.aborted) sendJson(req, res, 502, { ok: false, reason: 'sync_failed' });
+        } finally {
+            controller.abort();
         }
         return;
     }
 
     const headers = { ...req.headers, host: `${STREMIO_SERVER_HOST}:${STREMIO_SERVER_PORT}`, origin: `http://${STREMIO_SERVER_HOST}:${STREMIO_SERVER_PORT}` };
     const upstream = http.request({
+        agent: proxyAgent,
         hostname: STREMIO_SERVER_HOST,
         port: STREMIO_SERVER_PORT,
         path: req.url,
@@ -888,16 +1155,24 @@ const proxyServer = http.createServer(async (req, res) => {
         upRes.pipe(res);
     });
 
+    const abortUpstream = () => {
+        if (!res.writableEnded) {
+            upstream.destroy();
+        }
+    };
+    req.once('aborted', abortUpstream);
+    res.once('close', abortUpstream);
+
     upstream.on('error', () => {
         if (!res.headersSent) {
             res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': origin });
         }
-        res.end('Stremio streaming server unreachable on 127.0.0.1:11470');
+        res.end(`Stremio streaming server unreachable on 127.0.0.1:${STREMIO_SERVER_PORT}`);
     });
 
     req.pipe(upstream);
 });
 
 proxyServer.listen(PROXY_PORT, '127.0.0.1', () => {
-    console.log(`Stremio streaming server CORS proxy listening at http://127.0.0.1:${PROXY_PORT}/ -> :${STREMIO_SERVER_PORT}`);
+    console.log(`Stremio streaming server CORS proxy listening at http://127.0.0.1:${proxyServer.address().port}/ -> :${STREMIO_SERVER_PORT}`);
 });

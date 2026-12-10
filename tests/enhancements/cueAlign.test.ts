@@ -1,10 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+// @ts-expect-error: plain .mjs helper without type declarations
 import {
     alignCues,
+    createSubtitleSyncService,
+    decodeSubtitleBytes,
     parseSubtitleCues,
-    type Cue,
-} from '../../src/enhancements/subtitleSync/cueAlign.ts';
+} from '../../tools/subtitleSync.mjs';
+
+type Cue = { startMs: number; endMs: number };
 
 const buildSyntheticCues = (count: number, startOffsetMs = 0, scale = 1): Cue[] => {
     const cues: Cue[] = [];
@@ -159,5 +164,95 @@ describe('enhancements/subtitleSync/cueAlign', () => {
             `expected offset near +950ms, got ${res.offsetMs}`
         );
         assert.ok(res.confidence > 0.5, `expected confidence > 0.5, got ${res.confidence}`);
+    });
+
+    it('parses ASS Dialogue timestamps alongside SRT and VTT', () => {
+        const ass = [
+            '[Events]',
+            'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+            'Dialogue: 0,0:00:12.34,0:00:15.67,Default,,0,0,0,,Line one',
+            'Dialogue: 1,0:01:02.5,0:01:04.00,Signs,,0,0,0,,Line two',
+        ].join('\n');
+
+        assert.deepEqual(parseSubtitleCues(ass), [
+            { startMs: 12340, endMs: 15670 },
+            { startMs: 62500, endMs: 64000 },
+        ]);
+    });
+
+    it('repairs Windows-1256 and double-encoded Arabic UTF-8 mojibake', () => {
+        // UTF-8 bytes of "مرحبا" interpreted as Latin-1/Windows-1252 and re-encoded as UTF-8
+        const arabic = 'مرحبا بالعالم';
+        const utf8Bytes = Buffer.from(arabic, 'utf8');
+        const mojibake = Array.from(utf8Bytes, (b) => String.fromCharCode(b)).join('');
+        const repaired = decodeSubtitleBytes(Buffer.from(mojibake, 'utf8'));
+        assert.equal(repaired, arabic);
+
+        // Windows-1256 encoded Arabic bytes
+        // 0xE3 0xD1 0xCD 0xC8 0xC7 = مرحبا in windows-1256
+        const win1256 = Buffer.from([0xe3, 0xd1, 0xcd, 0xc8, 0xc7]);
+        assert.equal(decodeSubtitleBytes(win1256), 'مرحبا');
+    });
+
+    it('createSubtitleSyncService aligns target cues against embedded ffprobe/ffmpeg cues', async () => {
+        const reference = buildSyntheticCues(60, 0, 1);
+        const refSrt = reference.map((cue, idx) => {
+            const fmt = (ms: number) => {
+                const h = String(Math.floor(ms / 3_600_000)).padStart(2, '0');
+                const m = String(Math.floor(ms / 60_000) % 60).padStart(2, '0');
+                const s = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+                const r = String(ms % 1000).padStart(3, '0');
+                return `${h}:${m}:${s},${r}`;
+            };
+            return `${idx + 1}\n${fmt(cue.startMs)} --> ${fmt(cue.endMs)}\nLine ${idx + 1}\n`;
+        }).join('\n');
+        const targetSrt = reference.map((cue, idx) => {
+            const fmt = (ms: number) => {
+                const h = String(Math.floor(ms / 3_600_000)).padStart(2, '0');
+                const m = String(Math.floor(ms / 60_000) % 60).padStart(2, '0');
+                const s = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+                const r = String(ms % 1000).padStart(3, '0');
+                return `${h}:${m}:${s},${r}`;
+            };
+            return `${idx + 1}\n${fmt(cue.startMs - 1500)} --> ${fmt(cue.endMs - 1500)}\nTarget ${idx + 1}\n`;
+        }).join('\n');
+
+        const spawnImpl = (cmd: string) => {
+            const child = new EventEmitter() as EventEmitter & {
+                stdout: EventEmitter;
+                stderr: EventEmitter;
+                kill: () => void;
+            };
+            child.stdout = new EventEmitter();
+            child.stderr = new EventEmitter();
+            child.kill = () => {};
+            queueMicrotask(() => {
+                if (cmd.includes('ffprobe')) {
+                    child.stdout.emit('data', Buffer.from(JSON.stringify({
+                        streams: [{ index: 2, codec_name: 'subrip', tags: { language: 'eng' } }],
+                    })));
+                } else {
+                    child.stdout.emit('data', Buffer.from(refSrt, 'utf8'));
+                }
+                child.emit('close', 0);
+            });
+            return child;
+        };
+
+        const service = createSubtitleSyncService({
+            ffmpegPath: 'ffmpeg',
+            ffprobePath: 'ffprobe',
+            fetchImpl: async () => new Response(targetSrt, { status: 200 }),
+            spawnImpl: spawnImpl as unknown as typeof import('node:child_process').spawn,
+        });
+
+        const synced = await service.syncSubtitle({
+            streamUrl: 'http://127.0.0.1:11470/video.mkv',
+            subtitleUrl: 'http://subs.example/sub.srt',
+        });
+
+        assert.equal(synced.ok, true);
+        assert.equal(synced.source, 'embedded');
+        assert.ok(Math.abs(synced.offsetMs - 1500) <= 50, `expected +1500ms offset, got ${synced.offsetMs}`);
     });
 });

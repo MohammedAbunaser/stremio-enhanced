@@ -8,7 +8,7 @@ const { default: Icon } = require('@stremio/stremio-icons/react');
 const { Button } = require('stremio/components');
 const styles = require('./styles');
 
-const Error = React.forwardRef(({ className, code, message, stream }, ref) => {
+const Error = React.forwardRef(({ className, code, message, stream, onRetry }, ref) => {
     const { t } = useTranslation();
 
     const [playlist, fileName] = React.useMemo(() => {
@@ -21,6 +21,9 @@ const Error = React.forwardRef(({ className, code, message, stream }, ref) => {
     return (
         <div ref={ref} className={classNames(className, styles['error'])}>
             <div className={styles['error-label']} title={message}>{message}</div>
+            {onRetry && <Button className={styles['playlist-button']} onClick={onRetry}>
+                {t('NUVIO_RETRY_PLAYBACK', { defaultValue: 'Retry playback' })}
+            </Button>}
             {
                 code === 2 ?
                     <div className={styles['error-sub']} title={t('EXTERNAL_PLAYER_HINT')}>{t('EXTERNAL_PLAYER_HINT')}</div>
@@ -51,6 +54,7 @@ Error.propTypes = {
     code: PropTypes.number,
     message: PropTypes.string,
     stream: PropTypes.object,
+    onRetry: PropTypes.func,
 };
 
 module.exports = Error;

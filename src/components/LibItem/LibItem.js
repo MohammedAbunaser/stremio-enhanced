@@ -10,12 +10,15 @@ const { default: getMetaDetailsHref } = require('stremio/common/getMetaDetailsHr
 const MetaItem = require('stremio/components/MetaItem');
 const { t } = require('i18next');
 
-const LibItem = ({ _id, removable, notifications, watched, detailsVideosFirst, ...props }) => {
+const LibItem = ({ _id, removable, notifications, watched, detailsVideosFirst, onResume, ...props }) => {
     const navigate = useNavigate();
     const { navigateWithOrigin } = useNavigateWithOrigin();
     const core = useCore();
+    const [resuming, setResuming] = React.useState(false);
+    const resumePending = React.useRef(false);
     const detailsHref = React.useMemo(() => getMetaDetailsHref(props.deepLinks, detailsVideosFirst), [props.deepLinks, detailsVideosFirst]);
     const playerHref = props.deepLinks && typeof props.deepLinks.player === 'string' ? props.deepLinks.player : null;
+    const canPlay = playerHref !== null || typeof onResume === 'function';
 
     const newVideos = React.useMemo(() => {
         const count = notifications.items?.[_id]?.length ?? 0;
@@ -32,7 +35,7 @@ const LibItem = ({ _id, removable, notifications, watched, detailsVideosFirst, .
         ].filter(({ value }) => {
             switch (value) {
                 case 'play':
-                    return typeof playerHref === 'string';
+                    return canPlay;
                 case 'details':
                     return typeof detailsHref === 'string';
                 case 'watched':
@@ -46,9 +49,27 @@ const LibItem = ({ _id, removable, notifications, watched, detailsVideosFirst, .
             ...option,
             label: t(option.label)
         }));
-    }, [_id, removable, props.progress, props.onDismissClick, playerHref, detailsHref, watched]);
+    }, [_id, removable, props.progress, props.onDismissClick, canPlay, detailsHref, watched]);
 
-    const optionOnSelect = React.useCallback((event) => {
+    const play = React.useCallback(async () => {
+        if (resumePending.current) return;
+        resumePending.current = true;
+        setResuming(true);
+        try {
+            if (onResume && await onResume()) return;
+            if (playerHref !== null) {
+                const path = toPath(playerHref);
+                navigate(path + (onResume && path.startsWith('/player/') ? (path.includes('?') ? '&' : '?') + 'resume=1' : ''));
+            } else if (detailsHref !== null) {
+                navigateWithOrigin(detailsHref);
+            }
+        } finally {
+            resumePending.current = false;
+            setResuming(false);
+        }
+    }, [onResume, playerHref, detailsHref, navigate, navigateWithOrigin]);
+
+    const optionOnSelect = React.useCallback(async (event) => {
         if (typeof props.optionOnSelect === 'function') {
             props.optionOnSelect(event);
         }
@@ -56,10 +77,7 @@ const LibItem = ({ _id, removable, notifications, watched, detailsVideosFirst, .
         if (!event.nativeEvent.optionSelectPrevented) {
             switch (event.value) {
                 case 'play': {
-                    if (typeof playerHref === 'string') {
-                        navigate(toPath(playerHref));
-                    }
-
+                    await play();
                     break;
                 }
                 case 'details': {
@@ -120,24 +138,32 @@ const LibItem = ({ _id, removable, notifications, watched, detailsVideosFirst, .
                 }
             }
         }
-    }, [_id, detailsHref, navigate, navigateWithOrigin, playerHref, props.optionOnSelect, watched]);
+    }, [_id, detailsHref, navigateWithOrigin, props.optionOnSelect, watched, play]);
 
     const onPlayClick = React.useCallback((event) => {
         event.preventDefault();
-        if (typeof playerHref === 'string') {
-            navigate(toPath(playerHref));
+        void play();
+    }, [play]);
+    const onCardClick = React.useCallback((event) => {
+        if (typeof props.onClick === 'function') props.onClick(event);
+        if (!event.defaultPrevented && onResume && event.button === 0 &&
+            !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+            (!event.currentTarget.target || event.currentTarget.target === '_self')) {
+            onPlayClick(event);
         }
-    }, [navigate, playerHref]);
+    }, [props.onClick, onResume, onPlayClick]);
 
     return (
         <MetaItem
             {...props}
             href={detailsHref}
             watched={watched}
+            resuming={resuming}
             newVideos={newVideos}
             options={options}
             optionOnSelect={optionOnSelect}
-            onPlayClick={typeof playerHref === 'string' && props.progress > 0 ? onPlayClick : null}
+            onClick={onCardClick}
+            onPlayClick={canPlay && props.progress > 0 ? onPlayClick : null}
         />
     );
 };
@@ -156,7 +182,9 @@ LibItem.propTypes = {
         player: PropTypes.string
     }),
     optionOnSelect: PropTypes.func,
-    onDismissClick: PropTypes.func
+    onClick: PropTypes.func,
+    onDismissClick: PropTypes.func,
+    onResume: PropTypes.func
 };
 
 module.exports = React.memo(LibItem);

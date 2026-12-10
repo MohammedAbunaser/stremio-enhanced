@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterSubtitles } from '../../src/enhancements/subtitleFilter/filterSubtitles.ts';
+import {
+    buildSubtitleCandidates,
+    filterSubtitles,
+    groupAndSortMenuSubtitles,
+    prepareEmbeddedCatalog,
+    prepareExternalCatalog,
+    proxySubtitleUrl,
+    resolveBestSubtitleCandidate,
+} from '../../src/enhancements/subtitleFilter/subtitleCatalog.ts';
 import { STORAGE_KEY } from '../../src/enhancements/config.ts';
 
 function createMemoryStorage() {
@@ -125,5 +133,99 @@ describe('enhancements/subtitleFilter', () => {
             JSON.stringify({ allowedSubtitleLanguages: [] })
         );
         assert.equal(filterSubtitles(tracks), tracks);
+    });
+
+    it('does not hide every track when an addon provides no usable language metadata', () => {
+        const tracks = [
+            { id: '1', lang: 'und', label: 'release-12345' },
+            { id: '2', lang: 'unknown', label: 'subtitle-file' },
+        ];
+
+        assert.equal(filterSubtitles(tracks), tracks);
+    });
+
+    it('proxySubtitleUrl wraps Arabic and ASS URLs through local /sub-utf8 helper without double-proxying', () => {
+        const arabic = proxySubtitleUrl(
+            { id: '1', lang: 'ara', url: 'https://subs.example/ar.srt' },
+            'http://127.0.0.1:11471',
+        );
+        assert.equal(arabic.fallbackUrl, 'https://subs.example/ar.srt');
+        assert.equal(arabic.url, 'http://127.0.0.1:11471/sub-utf8?url=https%3A%2F%2Fsubs.example%2Far.srt');
+        assert.equal(proxySubtitleUrl(arabic, 'http://127.0.0.1:11471'), arabic);
+
+        const ass = proxySubtitleUrl(
+            { id: '2', lang: 'eng', url: 'https://subs.example/track.ass' },
+            'http://127.0.0.1:11471',
+        );
+        assert.equal(ass.ass, true);
+        assert.equal(ass.format, 'ass');
+
+        const englishSrt = { id: '3', lang: 'eng', url: 'https://subs.example/en.srt' };
+        assert.equal(proxySubtitleUrl(englishSrt, 'http://127.0.0.1:11471'), englishSrt);
+    });
+
+    it('prepareEmbeddedCatalog demotes forced/signs tracks below full dialogue tracks', () => {
+        const ordered = prepareEmbeddedCatalog([
+            { id: '1', lang: 'eng', label: 'English (Signs & Songs)' },
+            { id: '2', lang: 'eng', label: 'English (Forced)' },
+            { id: '3', lang: 'eng', label: 'English [Full]' },
+        ], ['eng']);
+        assert.deepEqual(ordered.map((t) => t.id), ['3', '1', '2']);
+    });
+
+    it('prepareExternalCatalog ranks exclusive/hash matches higher and flags unverified tracks', () => {
+        const addonMap = new Map([
+            ['a1', { url: 'https://subs.example/unknown.srt', rank: 0 }],
+            ['a2', { url: 'https://subs.example/hash.srt', rank: 3 }],
+        ]);
+        const catalog = prepareExternalCatalog({
+            tracks: [
+                { id: 'a1', lang: 'eng', label: 'Release Subtitle', url: 'https://subs.example/unknown.srt' },
+                { id: 'a2', lang: 'eng', label: 'Exact Hash Match', url: 'https://subs.example/hash.srt' },
+                { id: 'a3', lang: 'ara', label: 'Exclusive Track', exclusive: true },
+            ],
+            currentAddonTracks: addonMap,
+            identity: { season: 1, episode: 5 },
+            allowedLanguages: ['eng', 'ara'],
+        });
+        assert.deepEqual(catalog.map((t) => t.id), ['a2', 'a3', 'a1']);
+        assert.equal(catalog.find((t) => t.id === 'a1')?.unverifiedEpisode, true);
+        assert.equal(catalog.find((t) => t.id === 'a2')?.unverifiedEpisode, false);
+        assert.equal(catalog.find((t) => t.id === 'a3')?.unverifiedEpisode, false);
+    });
+
+    it('buildSubtitleCandidates & resolveBestSubtitleCandidate prefer saved language across sources and skip unverified tracks', () => {
+        const candidates = buildSubtitleCandidates(
+            { id: 'missing', embedded: false, language: 'ara' },
+            true,
+            'eng',
+            'eng',
+        );
+        const resolved = resolveBestSubtitleCandidate(
+            candidates,
+            [{ id: 'emb-ar', lang: 'ara', label: 'Arabic' }],
+            [{ id: 'ext-unverified', lang: 'ara', label: 'Arabic', unverifiedEpisode: true }],
+        );
+        assert.equal(resolved?.source, 'embedded');
+        assert.equal(resolved?.track.id, 'emb-ar');
+    });
+
+    it('groupAndSortMenuSubtitles orders priority languages and puts verified LOCAL/EMBEDDED/EXCLUSIVE first', () => {
+        const grouped = groupAndSortMenuSubtitles({
+            subtitlesTracks: [{ id: 'e1', lang: 'eng', origin: 'EMBEDDED' }],
+            extraSubtitlesTracks: [
+                { id: 'x1', lang: 'ara', origin: 'ADDON', unverifiedEpisode: true },
+                { id: 'x2', lang: 'ara', origin: 'LOCAL' },
+                { id: 'x3', lang: 'fre', origin: 'ADDON' },
+            ],
+            selectedExtraSubtitlesTrackId: 'x2',
+            subtitlesLanguage: 'eng',
+            interfaceLanguage: 'eng',
+            defaultLanguage: 'eng',
+            localLanguage: 'local',
+        });
+        assert.deepEqual(grouped.languages, ['eng', 'ara', 'fre']);
+        assert.equal(grouped.selectedLanguage, 'ara');
+        assert.deepEqual(grouped.tracksForLanguage.map((t) => t.id), ['x2', 'x1']);
     });
 });

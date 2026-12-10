@@ -2,9 +2,12 @@
 
 import { useCallback } from 'react';
 import { useCore } from 'stremio/core';
+import { useProfile } from 'stremio/common';
+import { pushTraktWatched, pushTraktWatchlist } from 'stremio/enhancements/traktSync/traktLibrarySync';
 
 const useDetailsActions = (metaItem: MetaItemMetaDetails | null, libraryItem: LibraryItem | null) => {
     const core = useCore();
+    const profile = useProfile();
 
     const toggleLibrary = useCallback(() => {
         if (metaItem === null) {
@@ -18,21 +21,34 @@ const useDetailsActions = (metaItem: MetaItemMetaDetails | null, libraryItem: Li
                 :
                 { action: 'AddToLibrary', args: metaItem },
         });
-    }, [core, metaItem]);
+        void pushTraktWatchlist({
+            profile,
+            type: metaItem.type,
+            id: metaItem.id,
+            add: !metaItem.inLibrary,
+        });
+    }, [core, metaItem, profile]);
 
     const toggleWatched = useCallback(() => {
         if (metaItem === null) {
             return;
         }
 
+        const nextWatched = !metaItem.watched;
         core.transport.dispatch({
             action: 'MetaDetails',
             args: {
                 action: 'MarkAsWatched',
-                args: !metaItem.watched,
+                args: nextWatched,
             },
         });
-    }, [core, metaItem]);
+        void pushTraktWatched({
+            profile,
+            type: metaItem.type,
+            id: metaItem.id,
+            watched: nextWatched,
+        });
+    }, [core, metaItem, profile]);
 
     const toggleNotifications = useCallback(() => {
         if (libraryItem === null) {
@@ -56,7 +72,16 @@ const useDetailsActions = (metaItem: MetaItemMetaDetails | null, libraryItem: Li
                 args: [{ id: video.id, released: video.released }, watched],
             },
         });
-    }, [core]);
+        if (metaItem !== null) {
+            void pushTraktWatched({
+                profile,
+                type: metaItem.type,
+                id: metaItem.id,
+                videoId: video.id,
+                watched,
+            });
+        }
+    }, [core, metaItem, profile]);
 
     const markSeasonWatched = useCallback((season: number, watched: boolean) => {
         core.transport.dispatch({
@@ -66,7 +91,16 @@ const useDetailsActions = (metaItem: MetaItemMetaDetails | null, libraryItem: Li
                 args: [season, watched],
             },
         });
-    }, [core]);
+        if (metaItem !== null) {
+            void pushTraktWatched({
+                profile,
+                type: metaItem.type,
+                id: metaItem.id,
+                season,
+                watched,
+            });
+        }
+    }, [core, metaItem, profile]);
 
     return { toggleLibrary, toggleWatched, toggleNotifications, markVideoWatched, markSeasonWatched };
 };

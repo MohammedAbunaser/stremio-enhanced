@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SkipSegmentsSettings } from '../../src/enhancements/config.ts';
-import type { Cue } from '../../src/enhancements/subtitleSync/cueAlign.ts';
 import {
     MAL_CACHE_STORAGE_KEY,
     fetchEpisodeSkipSegments,
     getActiveSkipAction,
     mergeSkipSegments,
+    parseAniSkipPayload,
+    parseChaptersToSkipSegments,
+    parseIntroDbAppPayload,
+    parseIntroDbPayload,
     resolveMalId,
+    snapSegmentsToChapters,
+    type Cue,
     type SkipSegment,
 } from '../../src/enhancements/skipSegments/segmentMatcher.ts';
 import {
@@ -230,6 +235,28 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
         } finally {
             globalThis.fetch = originalFetch;
         }
+    });
+
+    it('uses TheIntroDB v4 duration matching and preserves subsecond endpoints', async () => {
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = new URL(String(input));
+            if (url.hostname !== 'api.theintrodb.org') return new Response(null, { status: 404 });
+            assert.equal(url.pathname, '/v4/media');
+            assert.equal(url.searchParams.get('duration_ms'), '3480000');
+            return Response.json({
+                season: 1,
+                episode: 1,
+                group_duration_ms: 3500000,
+                intro: [{ start_ms: null, end_ms: 246506 }],
+                credits: [{ start_ms: 3432904, end_ms: null }],
+            });
+        }) as typeof fetch;
+        assert.deepEqual(await fetchEpisodeSkipSegments('tt0903747', 1, 1, undefined, null, 3480), [
+            { type: 'intro', start: 0, end: 246.506 },
+            { type: 'outro', start: 3432.904, end: 3480 },
+        ]);
+        assert.deepEqual(parseIntroDbPayload({ season: 1, episode: 2, intro: [{ start_ms: 0, end_ms: 90000 }] }, 1400, 1, 1), []);
+        assert.deepEqual(parseIntroDbPayload({ group_duration_ms: 3000000, intro: [{ start_ms: 0, end_ms: 90000 }] }, 1400, 1, 1), []);
     });
 
     it('mergeSkipSegments avoids adding coarse secondary outro when external outro already exists', () => {
@@ -469,5 +496,142 @@ describe('enhancements/skipSegments/segmentMatcher', () => {
         assert.ok(rewoundAction);
         const rewoundKey = getSegmentKeyForAction(rewoundAction, 100, segments);
         assert.equal(dismissedKeys.includes(rewoundKey), false);
+    });
+
+    it('parseChaptersToSkipSegments extracts frame-accurate chapters and drops invalid/mid-episode timings', () => {
+        const chapters = [
+            { title: 'Recap', time: 0 },
+            { title: 'OP', time: 30 },
+            { title: 'Part A', time: 120 },
+            { title: 'Ending', time: 600 }, // false mid-episode outro before 50% of 1440s
+            { title: 'ED', time: 1320 },
+            { title: 'Preview', time: 1410 },
+        ];
+
+        assert.deepEqual(parseChaptersToSkipSegments(chapters, 1440), [
+            { type: 'recap', start: 0, end: 30 },
+            { type: 'intro', start: 30, end: 120 },
+            { type: 'outro', start: 1320, end: 1410 },
+            { type: 'postCredits', start: 1410, end: 1440 },
+        ]);
+    });
+
+    it('parseAniSkipPayload picks closest episodeLength match and rejects mismatched lengths', () => {
+        const payload = {
+            found: true,
+            results: [
+                { skipType: 'op', episodeLength: 1650, interval: { startTime: 40, endTime: 130 } },
+                { skipType: 'op', episodeLength: 1440, interval: { startTime: 85, endTime: 175 } },
+                { skipType: 'op', episodeLength: 1450, interval: { startTime: 70, endTime: 160 } },
+                { skipType: 'ed', episodeLength: 1200, interval: { startTime: 1100, endTime: 1190 } },
+            ],
+        };
+
+        assert.deepEqual(parseAniSkipPayload(payload, 1441), [
+            { type: 'intro', start: 85, end: 175 },
+        ]);
+    });
+
+    it('parseIntroDbPayload enforces tighter 15s / 1.5% duration tolerance and rejects early-episode outro', () => {
+        // 20s mismatch on 1000s (15s threshold) is rejected
+        assert.deepEqual(
+            parseIntroDbPayload({ group_duration_ms: 1020000, intro: [{ start_ms: 0, end_ms: 90000 }] }, 1000, 1, 1),
+            []
+        );
+        // Outro starting before 50% of episode is rejected
+        assert.deepEqual(
+            parseIntroDbPayload({ group_duration_ms: 1440000, credits: [{ start_ms: 500000, end_ms: 590000 }] }, 1440, 1, 1),
+            []
+        );
+    });
+
+    it('getActiveSkipAction ignores single short stray post-credit cue and early outro postCredits', () => {
+        const segments: SkipSegment[] = [
+            { type: 'outro', start: 1320, end: 1410 },
+        ];
+        const shortStrayCue: Cue[] = [
+            { startMs: 1420000, endMs: 1420800 },
+        ];
+        assert.deepEqual(getActiveSkipAction(1350, segments, shortStrayCue, ALL_ENABLED, 1460), {
+            type: 'outro',
+            label: 'Skip Outro',
+            targetSec: 1410,
+        });
+    });
+
+    it('parseIntroDbAppPayload and parseIntroDbPayload support introdb.app and preview segments', () => {
+        const bcsApp = parseIntroDbAppPayload({
+            imdb_id: 'tt3032476',
+            season: 6,
+            episode: 10,
+            intro: { start_ms: 247000, end_ms: 264000 },
+            outro: { start_ms: 3022000, end_ms: 3065000 },
+        }, 3068);
+        assert.deepEqual(bcsApp, [
+            { type: 'intro', start: 247, end: 264 },
+            { type: 'outro', start: 3022, end: 3065 },
+        ]);
+
+        const frierenOrg = parseIntroDbPayload({
+            season: 1,
+            episode: 1,
+            group_duration_ms: 1560000,
+            intro: [{ start_ms: null, end_ms: 90033 }],
+            credits: [{ start_ms: 1460087, end_ms: 1549958 }],
+            preview: [{ start_ms: 1550294, end_ms: null }],
+        }, 1560, 1, 1);
+        // preview has end_ms: null without explicit outro clamp when null, only parsed if end resolved; check range handling:
+        const frierenWithEnd = parseIntroDbPayload({
+            season: 1,
+            episode: 1,
+            group_duration_ms: 1560000,
+            preview: [{ start_ms: 1550000, end_ms: 1559000 }],
+        }, 1560, 1, 1);
+        assert.deepEqual(frierenWithEnd, [{ type: 'postCredits', start: 1550, end: 1559 }]);
+        assert.ok(frierenOrg.some((s) => s.type === 'outro' && s.start === 1460.087));
+    });
+
+    it('fetchEpisodeSkipSegments prefers closer-duration source between theintrodb.org and introdb.app', async () => {
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('api.theintrodb.org')) {
+                return Response.json({
+                    season: 6,
+                    episode: 10,
+                    group_duration_ms: 3097000,
+                    intro: [{ start_ms: 251980, end_ms: 266206 }],
+                    credits: [{ start_ms: 3036228, end_ms: null }],
+                });
+            }
+            if (url.includes('api.introdb.app')) {
+                return Response.json({
+                    intro: { start_ms: 247000, end_ms: 264000 },
+                    outro: { start_ms: 3022000, end_ms: 3065000 },
+                });
+            }
+            return new Response(null, { status: 404 });
+        }) as typeof fetch;
+
+        // Release duration is 3066s -> 31s away from 3097s vs 1s away from 3065s -> introdb.app wins!
+        const segments = await fetchEpisodeSkipSegments('tt3032476', 6, 10, undefined, null, 3066);
+        assert.deepEqual(segments, [
+            { type: 'intro', start: 247, end: 264 },
+            { type: 'outro', start: 3022, end: 3065 },
+        ]);
+    });
+
+    it('snapSegmentsToChapters snaps remote outro to unnamed Chapter 08 keyframe at 50:19', () => {
+        const chapters = [
+            { title: 'Chapter 01', time: 0 },
+            { title: 'Chapter 02', time: 247.2 },
+            { title: 'Chapter 08', time: 3019.012 },
+        ];
+        const remote: SkipSegment[] = [
+            { type: 'outro', start: 3036.228, end: 3066 },
+        ];
+        const snapped = snapSegmentsToChapters(remote, chapters, 3066);
+        assert.deepEqual(snapped, [
+            { type: 'outro', start: 3019.012, end: 3066 },
+        ]);
     });
 });

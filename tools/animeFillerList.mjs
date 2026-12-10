@@ -71,3 +71,65 @@ export const parseAnimeFillerListHtml = (html) => {
     const mixed = union(extractBlock(html, 'mixed_canon/filler'), extractRows(html, 'mixed_canon/filler'));
     return { filler, mixed };
 };
+
+const DEFAULT_FILLER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_MAX_CACHE_ENTRIES = 128;
+
+export const createAnimeFillerLookup = ({
+    fetchImpl = globalThis.fetch,
+    ttlMs = DEFAULT_FILLER_CACHE_TTL_MS,
+    maxEntries = DEFAULT_MAX_CACHE_ENTRIES,
+} = {}) => {
+    const fillerCache = new Map();
+
+    const fetchFillerSlug = async (slug) => {
+        const res = await fetchImpl(`https://www.animefillerlist.com/shows/${slug}`, {
+            signal: AbortSignal.timeout(6000),
+            headers: { 'User-Agent': 'Mozilla/5.0 StremioNuvioEdition' },
+        });
+        if (!res.ok) {
+            return null;
+        }
+        return parseAnimeFillerListHtml(await res.text());
+    };
+
+    return async (title) => {
+        const baseSlug = slugifyShowTitle(title);
+        if (!baseSlug) {
+            return { ok: false, filler: [], mixed: [] };
+        }
+        const cached = fillerCache.get(baseSlug);
+        if (cached && Date.now() - cached.at < ttlMs) {
+            return cached.data;
+        }
+
+        const candidates = [baseSlug];
+        const noSubtitle = slugifyShowTitle(String(title).split(/[:\-–]/)[0]);
+        if (noSubtitle && noSubtitle !== baseSlug) {
+            candidates.push(noSubtitle);
+        }
+
+        let data = { ok: false, filler: [], mixed: [] };
+        for (const slug of candidates) {
+            try {
+                const parsed = await fetchFillerSlug(slug);
+                if (parsed) {
+                    data = { ok: true, ...parsed };
+                    break;
+                }
+            } catch {
+                // try next candidate
+            }
+        }
+
+        // Cache hits for ttlMs; misses only briefly so transient failures retry soon.
+        fillerCache.delete(baseSlug);
+        fillerCache.set(baseSlug, { at: data.ok ? Date.now() : Date.now() - ttlMs + 60_000, data });
+        if (fillerCache.size > maxEntries) {
+            fillerCache.delete(fillerCache.keys().next().value);
+        }
+        return data;
+    };
+};
+
+export const lookupFillers = createAnimeFillerLookup();

@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, ContextMenu } from 'stremio/components';
 import { languages, useToast } from 'stremio/common';
+import { formatSubtitleName } from 'stremio/enhancements/subtitleFilter/subtitleCatalog';
 import classNames from 'classnames';
 import Icon from '@stremio/stremio-icons/react';
 import styles from './SubtitleVariant.less';
@@ -32,16 +33,6 @@ type Props = {
 
 const hasValidLabel = (label?: string) => label && label.length > 0 && !label.startsWith('http');
 const ASS_BADGE = 'ASS';
-const SUBTITLE_EXT_RE = /\.(srt|vtt|ass)$/i;
-
-const formatDisplayLabel = (label: string): string => {
-    const cleaned = label
-        .replace(SUBTITLE_EXT_RE, '')
-        .replace(/[._]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    return cleaned.length > 0 ? cleaned : label;
-};
 
 const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = null, onSelect }: Props) => {
     const { t } = useTranslation();
@@ -51,7 +42,21 @@ const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = nu
 
     const downloadUrl = track.fallbackUrl || track.url;
     const rawVariantLabel = hasValidLabel(track.label) ? track.label! : languages.label(track.lang);
-    const variantLabel = hasValidLabel(track.label) ? formatDisplayLabel(rawVariantLabel) : rawVariantLabel;
+    const formatted = useMemo(
+        () => hasValidLabel(track.label) ? formatSubtitleName(rawVariantLabel) : { primary: rawVariantLabel, tags: [] },
+        [track.label, rawVariantLabel]
+    );
+    const variantLabel = formatted.primary || rawVariantLabel;
+    const metaParts = useMemo(() => {
+        const parts: string[] = [];
+        const originLabel = t(track.origin);
+        if (originLabel) parts.push(originLabel);
+        for (const tag of formatted.tags) {
+            parts.push(tag);
+        }
+        if (track.ass) parts.push(ASS_BADGE);
+        return parts.join(' · ');
+    }, [t, track.origin, track.ass, formatted.tags]);
     const downloadFileName = hasValidLabel(track.label) ? track.label : `subtitle-${track.lang || 'unknown'}`;
     const canCopyUrl = typeof downloadUrl === 'string' && !downloadUrl.startsWith('blob:');
     const hoverTitle = hasValidLabel(track.label)
@@ -92,12 +97,12 @@ const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = nu
                     <div className={styles['variant-label']}>
                         {variantLabel}
                     </div>
-                    {track.ass ? <div className={styles['ass-badge']}>{ASS_BADGE}</div> : null}
-                    {autoSyncStatus ? <span className={styles['auto-sync-badge']}>{autoSyncStatus}</span> : null}
                 </div>
                 <div className={styles['variant-origin']}>
-                    {t(track.origin)}
+                    {metaParts}
                 </div>
+                {autoSyncStatus?.startsWith('Auto-synced') &&
+                    <span className={styles['auto-sync-badge']} title={autoSyncStatus} role="status">{autoSyncStatus}</span>}
             </div>
             {loading ? <div className={styles['loading-spinner']} aria-hidden={'true'} /> : selected ? <div className={styles['icon']} /> : null}
             {!track.embedded &&

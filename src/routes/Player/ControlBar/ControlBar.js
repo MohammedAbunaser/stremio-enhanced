@@ -40,7 +40,9 @@ const ControlBar = React.forwardRef(({
     nextVideo,
     stream,
     introOutro,
+    timedMarkers,
     statisticsAvailable,
+    onChangeSource,
     onPlayRequested,
     onPauseRequested,
     onNextVideoRequested,
@@ -255,6 +257,7 @@ const ControlBar = React.forwardRef(({
                 onSeekRequested={onSeekRequested}
                 onPreviewTimeChange={setPreviewTime}
                 introOutro={introOutro}
+                timedMarkers={timedMarkers}
                 live={live}
                 liveTiming={liveTiming}
                 seekable={seekable}
@@ -372,6 +375,18 @@ const ControlBar = React.forwardRef(({
                     <Button className={classnames(styles['control-bar-button'], { 'disabled': videoScale === null })} title={videoScaleLabel} tabIndex={-1} onClick={onVideoScaleChanged}>
                         <Icon className={styles['icon']} name={VIDEO_SCALE_ICONS[videoScale || 'contain']} />
                     </Button>
+                    {typeof onChangeSource === 'function' && (
+                        <Button
+                            className={styles['control-bar-button']}
+                            title={t('NUVIO_CHANGE_SOURCE', { defaultValue: 'Change source' })}
+                            aria-label={t('NUVIO_CHANGE_SOURCE', { defaultValue: 'Change source' })}
+                            aria-haspopup={'dialog'}
+                            role={'button'}
+                            onClick={onChangeSource}
+                        >
+                            <Icon className={styles['icon']} name={'link'} />
+                        </Button>
+                    )}
                     <Button className={classnames(styles['control-bar-button'], { 'disabled': !stream })} tabIndex={-1} onMouseDown={onOptionsButtonMouseDown} onClick={onToggleOptionsMenu}>
                         <Icon className={styles['icon']} name={'more-horizontal'} />
                     </Button>
@@ -408,6 +423,7 @@ ControlBar.propTypes = {
     title: PropTypes.string,
     nextVideo: PropTypes.object,
     stream: PropTypes.object,
+    timedMarkers: PropTypes.arrayOf(PropTypes.number),
     introOutro: PropTypes.shape({
         intro: PropTypes.shape({
             from: PropTypes.number,
@@ -431,6 +447,7 @@ ControlBar.propTypes = {
     shellCastSupported: PropTypes.bool,
     onToggleCastDevicesMenu: PropTypes.func,
     onToggleStatisticsMenu: PropTypes.func,
+    onChangeSource: PropTypes.func,
     buttonsMenuOpen: PropTypes.bool,
     onToggleButtonsMenu: PropTypes.func,
     onMouseOver: PropTypes.func,

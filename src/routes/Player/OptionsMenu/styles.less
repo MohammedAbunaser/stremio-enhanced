@@ -4,3 +4,26 @@
     width: 16rem;
     padding: 1rem;
 }
+
+.opening-markers {
+    display: grid;
+    gap: 0.35rem;
+    padding-top: 0.75rem;
+    color: var(--foreground-color-primary);
+
+    input, button {
+        padding: 0.55rem;
+        border: 1px solid currentColor;
+        border-radius: 0.35rem;
+        background: transparent;
+        color: inherit;
+    }
+
+    input:focus-visible, button:focus-visible {
+        outline: 2px solid var(--nuvio-accent, white);
+    }
+
+    button:disabled {
+        opacity: 0.5;
+    }
+}

@@ -8,8 +8,8 @@ export type UseContentAdvisoryArgs = {
     streamKey: unknown;
     type: string | null;
     imdbId: string | null;
-    metaGenres?: string[];
-    currentTimeMs: number | null;
+    videoId?: string | null;
+    loadedMeta?: unknown;
     loaded: boolean | null;
     paused: boolean | null;
     hasError: boolean;
@@ -21,27 +21,28 @@ export type ActiveContentAdvisory = {
     data: ContentAdvisoryData;
 };
 
-const TRIGGER_TIME_MS = 1500;
-
 export const useContentAdvisory = ({
     streamKey,
     type,
     imdbId,
-    metaGenres,
-    currentTimeMs,
+    videoId,
+    loadedMeta,
     loaded,
     paused,
     hasError,
     disabled = false,
 }: UseContentAdvisoryArgs) => {
     const [enabled, setEnabled] = useState<boolean>(() => getSetting('showContentAdvisory'));
-    const [advisoryData, setAdvisoryData] = useState<ContentAdvisoryData | null>(null);
+    const [advisory, setAdvisory] = useState<{ key: string; data: ContentAdvisoryData } | null>(null);
     const [activeAdvisory, setActiveAdvisory] = useState<ActiveContentAdvisory | null>(null);
 
     const triggeredStreamRef = useRef<unknown>(null);
     const nextInstanceIdRef = useRef<number>(0);
-    const metaGenresRef = useRef<string[] | undefined>(metaGenres);
-    metaGenresRef.current = metaGenres;
+    const loadedMetaRef = useRef(loadedMeta);
+    loadedMetaRef.current = loadedMeta;
+    const hasMetadata = Boolean(loadedMeta);
+    const titleKey = JSON.stringify([type, imdbId, videoId]);
+    const advisoryData = advisory?.key === titleKey ? advisory.data : null;
 
     useEffect(() => {
         return subscribeSettings((nextSettings) => {
@@ -64,23 +65,22 @@ export const useContentAdvisory = ({
         const normalizedType = typeof type === 'string' ? type.trim() : '';
         const normalizedId = typeof imdbId === 'string' ? imdbId.trim() : '';
         if (!enabled || disabled || !normalizedType || !normalizedId) {
-            setAdvisoryData(null);
+            setAdvisory(null);
             return;
         }
 
         const controller = new AbortController();
-        setAdvisoryData(null);
 
-        void fetchContentAdvisory(normalizedType, normalizedId, metaGenresRef.current, controller.signal).then((data) => {
+        void fetchContentAdvisory(normalizedType, normalizedId, controller.signal, loadedMetaRef.current, videoId).then((data) => {
             if (!controller.signal.aborted) {
-                setAdvisoryData(data);
+                setAdvisory(data ? { key: titleKey, data } : null);
             }
         });
 
         return () => {
             controller.abort();
         };
-    }, [enabled, disabled, type, imdbId]);
+    }, [enabled, disabled, type, imdbId, hasMetadata, titleKey]);
 
     useEffect(() => {
         if (
@@ -91,21 +91,15 @@ export const useContentAdvisory = ({
             advisoryData === null ||
             loaded !== true ||
             hasError ||
-            paused !== false ||
-            typeof currentTimeMs !== 'number' ||
-            !Number.isFinite(currentTimeMs) ||
-            currentTimeMs < TRIGGER_TIME_MS
+            paused !== false
         ) {
             return;
         }
 
         triggeredStreamRef.current = streamKey;
         nextInstanceIdRef.current += 1;
-        setActiveAdvisory({
-            id: nextInstanceIdRef.current,
-            data: advisoryData,
-        });
-    }, [enabled, disabled, streamKey, advisoryData, loaded, hasError, paused, currentTimeMs]);
+        setActiveAdvisory({ id: nextInstanceIdRef.current, data: advisoryData });
+    }, [enabled, disabled, streamKey, advisoryData, loaded, hasError, paused]);
 
     const clearActiveAdvisory = useCallback(() => {
         setActiveAdvisory(null);

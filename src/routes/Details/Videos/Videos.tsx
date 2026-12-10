@@ -11,6 +11,7 @@ import Panel from '../Panel';
 import Placeholder from '../Placeholder';
 import { DATE_FORMAT, getMinutesLeft, parseDate } from 'stremio/common/format';
 import Search from './Search';
+import { filterAndSortEpisodeItems } from './matchEpisodeSearch';
 import SeasonPicker from 'stremio/components/SeasonPicker';
 import VideoRow from 'stremio/components/Video';
 import useScrollMemory from './useScrollMemory';
@@ -61,6 +62,14 @@ const Videos = ({
 
     const { seasons, selectedSeason, videos, options } = useSeasons(metaItem?.videos ?? NO_VIDEOS, season, libraryItem);
 
+    const allDatedVideos = useMemo(() => {
+        const formatter = new Intl.DateTimeFormat(i18n.language, DATE_FORMAT);
+        return (metaItem?.videos ?? NO_VIDEOS).map((video) => {
+            const released = parseDate(video.released);
+            return { video, releasedLabel: released && formatter.format(released) };
+        });
+    }, [metaItem?.videos, i18n.language]);
+
     const datedVideos = useMemo(() => {
         const formatter = new Intl.DateTimeFormat(i18n.language, DATE_FORMAT);
         return videos.map((video) => {
@@ -70,15 +79,8 @@ const Videos = ({
     }, [videos, i18n.language]);
 
     const filteredVideos = useMemo(() => {
-        const query = search.toLowerCase();
-        return query.length === 0 ?
-            datedVideos
-            :
-            datedVideos.filter(({ video, releasedLabel }) => {
-                return video.title?.toLowerCase().includes(query) ||
-                    releasedLabel?.toLowerCase().includes(query);
-            });
-    }, [datedVideos, search]);
+        return filterAndSortEpisodeItems(datedVideos, allDatedVideos, search);
+    }, [datedVideos, allDatedVideos, search]);
 
     const seasonWatched = useMemo(() => videos.every((video) => video.watched), [videos]);
 
@@ -131,7 +133,12 @@ const Videos = ({
             resetKey={`${metaItem.id}:${selectedSeason}`}
             hidden={hidden}
         >
-            <Search className={styles['search']} value={search} placeholder={t('SEARCH_VIDEOS')} onChange={setSearch} />
+            <Search
+                className={styles['search']}
+                value={search}
+                placeholder={t('SEARCH_VIDEOS_NUMBER_HINT', { defaultValue: 'Search episode # (e.g. 42, S6E10) or title...' })}
+                onChange={setSearch}
+            />
             {
                 showNotifications ?
                     <Toggle className={styles['notifications']} checked={!libraryItem.state.noNotif} onClick={onToggleNotifications}>

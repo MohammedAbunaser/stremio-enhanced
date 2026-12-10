@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styles from './ActionHud.less';
 
-export type ActionHudEventType = 'muted' | 'unmuted' | 'captions-on' | 'captions-off';
+export type ActionHudEventType = 'muted' | 'unmuted' | 'captions-on' | 'captions-off' | 'paused' | 'playing';
 
 export type ActionHudEvent = {
     id: number;
@@ -16,9 +16,17 @@ type Props = {
 };
 
 const AUTO_DISMISS_MS = 900;
+const PLAYBACK_DISMISS_MS = 1020;
 
 const renderIcon = (type: ActionHudEventType) => {
     switch (type) {
+        case 'paused':
+        case 'playing':
+            return (
+                <svg className={styles['icon']} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path className={`${styles['playback-shape']} ${styles[type === 'paused' ? 'to-play' : 'to-pause']}`} />
+                </svg>
+            );
         case 'captions-on':
             return (
                 <svg
@@ -158,6 +166,7 @@ const ActionHud = ({ event }: Props) => {
     const { t } = useTranslation();
     const [dismissedId, setDismissedId] = useState<number | null>(null);
     const eventId = event?.id ?? null;
+    const isPlayback = event?.type === 'paused' || event?.type === 'playing';
 
     useEffect(() => {
         if (eventId === null) {
@@ -166,12 +175,12 @@ const ActionHud = ({ event }: Props) => {
 
         const timerId = globalThis.setTimeout(() => {
             setDismissedId(eventId);
-        }, AUTO_DISMISS_MS);
+        }, isPlayback ? PLAYBACK_DISMISS_MS : AUTO_DISMISS_MS);
 
         return () => {
             globalThis.clearTimeout(timerId);
         };
-    }, [eventId]);
+    }, [eventId, isPlayback]);
 
     if (!event || dismissedId === event.id) {
         return null;
@@ -179,6 +188,10 @@ const ActionHud = ({ event }: Props) => {
 
     const label = (() => {
         switch (event.type) {
+            case 'paused':
+                return t('NUVIO_PAUSED_LABEL', { defaultValue: 'Paused' });
+            case 'playing':
+                return t('NUVIO_PLAYING_LABEL', { defaultValue: 'Playing' });
             case 'captions-on':
                 return t('NUVIO_HUD_SUBTITLES_ON', { defaultValue: 'Subtitles On' });
             case 'captions-off':
@@ -191,7 +204,7 @@ const ActionHud = ({ event }: Props) => {
     })();
 
     return (
-        <div key={event.id} className={styles['action-hud']} role="status" aria-live="polite">
+        <div key={event.id} className={isPlayback ? styles['action-hud'] + ' ' + styles['playback'] : styles['action-hud']} role="status" aria-live="polite">
             <div className={styles['circle']}>
                 {renderIcon(event.type)}
             </div>

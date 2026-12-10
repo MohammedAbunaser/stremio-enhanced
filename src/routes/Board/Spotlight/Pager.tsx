@@ -33,7 +33,7 @@ const Pager = ({ className, id, labels, index, stopped, onSelect, onPrevious, on
                     labels.map((label, slide) => (
                         <Button
                             key={slide}
-                            className={classNames(styles['segment'], { [styles['on']]: slide === index })}
+                            className={classNames(styles['segment'], { [styles['on']]: slide === index, [styles['past']]: slide < index })}
                             role={'tab'}
                             aria-selected={slide === index}
                             aria-controls={`${id}-${slide}`}
@@ -41,7 +41,11 @@ const Pager = ({ className, id, labels, index, stopped, onSelect, onPrevious, on
                             onClick={() => onSelect(slide)}
                         >
                             <div className={styles['bar']}>
-                                <div className={styles['fill']} onAnimationEnd={slide === index ? onCycle : undefined} />
+                                <div
+                                    key={slide === index ? `active-${index}` : `idle-${slide}`}
+                                    className={styles['fill']}
+                                    onAnimationEnd={slide === index ? onCycle : undefined}
+                                />
                             </div>
                         </Button>
                     ))

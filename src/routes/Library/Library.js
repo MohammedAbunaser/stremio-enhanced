@@ -9,7 +9,7 @@ const classnames = require('classnames');
 const NotFound = require('stremio/routes/NotFound');
 const { useProfile, useNotifications, useOnScrollToBottom, withCoreSuspender } = require('stremio/common');
 const { default: toPath } = require('stremio-router/toPath');
-const { DelayedRenderer, Chips, Image, MainNavBars, LibItem, MultiselectMenu } = require('stremio/components');
+const { ContinueWatchingItem, DelayedRenderer, Chips, Image, MainNavBars, LibItem, MultiselectMenu } = require('stremio/components');
 const { default: Placeholder } = require('./Placeholder');
 const useLibrary = require('./useLibrary');
 const useSelectableInputs = require('./useSelectableInputs');
@@ -53,6 +53,7 @@ const Library = ({ model }) => {
     const notifications = useNotifications();
     const [library, loadNextPage] = useLibrary(model, urlParams, queryParams);
     const [typeSelect, sortChips, hasNextPage] = useSelectableInputs(library);
+    const Item = model === 'continue_watching' ? ContinueWatchingItem : LibItem;
     const scrollContainerRef = React.useRef(null);
     const onScrollToBottom = React.useCallback(() => {
         if (hasNextPage) {
@@ -105,7 +106,7 @@ const Library = ({ model }) => {
                                     <div ref={scrollContainerRef} className={classnames(styles['meta-items-container'], 'animation-fade-in')} onScroll={onScroll}>
                                         {
                                             library.catalog.map((libItem, index) => (
-                                                <LibItem
+                                                <Item
                                                     {...libItem}
                                                     key={index}
                                                     notifications={notifications}

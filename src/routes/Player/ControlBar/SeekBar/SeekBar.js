@@ -14,7 +14,7 @@ const styles = require('./styles');
 
 const formatLiveDelay = (delay) => `−${formatTime(Math.max(0, delay)).replace(/^00:/, '').replace(/^0(?=\d:)/, '')}`;
 
-const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPreviewTimeChange, introOutro, live, liveTiming, seekable }) => {
+const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPreviewTimeChange, introOutro, timedMarkers, live, liveTiming, seekable }) => {
     const { t } = useTranslation();
     const minimum = live && seekable ? liveTiming.start : 0;
     const maximum = live ? seekable ? liveTiming.end : 100 : duration;
@@ -49,7 +49,9 @@ const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPrevi
         const { x, y, width } = sliderRef.current.getBoundingClientRect();
         const position = Math.min(Math.max((event.clientX - x) / width, 0), 1);
         const scale = getInterfaceScale();
-        setHover({ time: minimum + position * (maximum - minimum), x: (x + position * width) / scale, y: y / scale });
+        const edgePad = Math.min(28 * scale, width / 2);
+        const clampedX = Math.min(Math.max(x + position * width, x + edgePad), x + width - edgePad);
+        setHover({ time: minimum + position * (maximum - minimum), x: clampedX / scale, y: y / scale });
     }, [disabled, minimum, maximum]);
     const onMouseLeave = React.useCallback(() => {
         setHover(null);
@@ -95,6 +97,8 @@ const SeekBar = ({ className, time, duration, buffered, onSeekRequested, onPrevi
                     }
                     minimumValue={minimum}
                     maximumValue={maximum}
+                    hoverValue={seekTime === null ? hover?.time : null}
+                    timedMarkers={live ? undefined : timedMarkers}
                     disabled={disabled}
                     onSlide={onSlide}
                     onComplete={onComplete}
@@ -124,6 +128,7 @@ SeekBar.propTypes = {
     onSeekRequested: PropTypes.func,
     onPlayRequested: PropTypes.func,
     onPreviewTimeChange: PropTypes.func,
+    timedMarkers: PropTypes.arrayOf(PropTypes.number),
     introOutro: PropTypes.shape({
         intro: PropTypes.shape({
             from: PropTypes.number,

@@ -1,7 +1,7 @@
 // Copyright (C) 2017-2023 Smart code 203358507
 
 const React = require('react');
-const { useParams, useNavigate } = require('react-router');
+const { useParams, useNavigate, useLocation } = require('react-router');
 const { useSearchParams } = require('react-router-dom');
 const classnames = require('classnames');
 const debounce = require('lodash.debounce');
@@ -20,6 +20,7 @@ const { default: Buffering } = require('./Buffering');
 const VolumeChangeIndicator = require('./VolumeChangeIndicator');
 const Error = require('./Error');
 const ControlBar = require('./ControlBar');
+const { default: SourcePicker } = require('./SourcePicker');
 const NextVideoPopup = require('./NextVideoPopup');
 const StatisticsMenu = require('./StatisticsMenu');
 const OptionsMenu = require('./OptionsMenu');
@@ -39,20 +40,26 @@ const { default: useStatistics } = require('./useStatistics');
 const useVideo = require('./useVideo');
 const { default: useAudio } = require('./useAudio');
 const { default: useSubtitles } = require('./useSubtitles');
+const { useNativeSubtitleStyle } = require('stremio/enhancements/subtitleStyle/useNativeSubtitleStyle');
 const styles = require('./styles');
 const Video = require('./Video');
 const { default: Indicator } = require('./Indicator/Indicator');
 const { default: SpeedPill } = require('stremio/enhancements/speedPill/SpeedPill');
 const { default: ActionHud } = require('stremio/enhancements/actionHud/ActionHud');
+const { default: PauseInfoOverlay } = require('stremio/enhancements/pauseInfo/PauseInfoOverlay');
 const { default: ContentAdvisory } = require('stremio/enhancements/contentAdvisory/ContentAdvisory');
 const { useContentAdvisory } = require('stremio/enhancements/contentAdvisory/useContentAdvisory');
+const { useAnimeFillers } = require('stremio/enhancements/animeFiller/useAnimeFillers');
 const { useSkipSegments } = require('stremio/enhancements/skipSegments/useSkipSegments');
-const { useNextEpisodePreload } = require('stremio/enhancements/nextEpisode/useNextEpisodePreload');
-const { matchBingeStream, buildAddonStreamUrl, buildPlayerRoutePath } = require('stremio/enhancements/bingeSync/matchBingeStream');
+const { useOpeningMarkers } = require('stremio/enhancements/skipSegments/useOpeningMarkers');
+const { useBingeTransition } = require('stremio/enhancements/bingeSync/useBingeTransition');
+const { readTraktBookmark, scrobbleTrakt } = require('stremio/enhancements/bingeSync/traktBookmark');
+const { rememberSource } = require('stremio/enhancements/bingeSync/matchBingeStream');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
 const { default: useMediaSession } = require('./useMediaSession');
 const { getSettings, subscribeSettings } = require('stremio/enhancements/config');
+const { buildMpvBufferCacheProps } = require('stremio/enhancements/bufferCache/mpvBufferCache');
 
 const GAMEPAD_HANDLER_ID = 'player';
 
@@ -83,6 +90,7 @@ const Player = () => {
     }), [stream, streamTransportUrl, metaTransportUrl, type, id, videoId]);
     const [queryParams] = useSearchParams();
     const navigate = useNavigate();
+    const { pathname } = useLocation();
     const goBack = useGoBack();
     const { t } = useTranslation();
     const services = useServices();
@@ -93,12 +101,13 @@ const Player = () => {
     }, [queryParams]);
     const profile = useProfile();
     const [player, videoParamsChanged, streamStateChanged, timeChanged, seek, pausedChanged, ended, nextVideo] = usePlayer(urlParams);
+    const selectedEpisodeId = player.selected?.subtitlesPath?.id ?? player.selected?.streamRequest?.path?.id;
+    const hasCurrentSelection = !urlParams.videoId || urlParams.videoId === selectedEpisodeId;
     const [settings] = useSettings();
     const streamingServer = useStreamingServer();
     const isTorrent = typeof player.selected?.stream.infoHash === 'string' ||
         player.selected?.stream.url?.startsWith('magnet:') === true;
     const streamingServerOffline = streamingServer.settings?.type === 'Err';
-    const statistics = useStatistics(player, streamingServer);
     const video = useVideo();
     const routeFocused = useRouteFocused();
     const platform = usePlatform();
@@ -134,13 +143,34 @@ const Player = () => {
     const [audioMenuOpen, , closeAudioMenu, toggleAudioMenu] = useBinaryState(false);
     const [speedMenuOpen, , closeSpeedMenu, toggleSpeedMenu] = useBinaryState(false);
     const [statisticsMenuOpen, openStatisticsMenu, closeStatisticsMenu, toggleStatisticsMenu] = useBinaryState(false);
+    const statistics = useStatistics(player, streamingServer, statisticsMenuOpen ||
+        (routeFocused && (!video.state.loaded || video.state.buffering === true)));
     const [castDevicesMenuOpen, , closeCastDevicesMenu, toggleCastDevicesMenu] = useBinaryState(false);
     const [playerAccentColor, setPlayerAccentColor] = React.useState(() => getSettings().playerAccentColor || '#ffffff');
+    const [seekbarGradientColor, setSeekbarGradientColor] = React.useState(() => getSettings().seekbarGradientColor);
+    const [lowEffects, setLowEffects] = React.useState(() => getSettings().lowEffects);
+    const [holdSpaceSpeed, setHoldSpaceSpeed] = React.useState(() => getSettings().holdSpaceSpeed);
+    const [showPlayPauseHud, setShowPlayPauseHud] = React.useState(() => getSettings().showPlayPauseHud);
+    const [helperUrl, setHelperUrl] = React.useState(() => getSettings().autoSyncHelperUrl || 'http://127.0.0.1:11471');
+    const [bufferCache, setBufferCache] = React.useState(() => getSettings().bufferCache);
     React.useEffect(() => {
         return subscribeSettings((nextSettings) => {
             setPlayerAccentColor(nextSettings.playerAccentColor || '#ffffff');
+            setSeekbarGradientColor(nextSettings.seekbarGradientColor);
+            setLowEffects(nextSettings.lowEffects);
+            setHoldSpaceSpeed(nextSettings.holdSpaceSpeed);
+            setShowPlayPauseHud(nextSettings.showPlayPauseHud);
+            setHelperUrl(nextSettings.autoSyncHelperUrl || 'http://127.0.0.1:11471');
+            setBufferCache(nextSettings.bufferCache);
         });
     }, []);
+    React.useEffect(() => {
+        if (!platform.shell.active) return;
+        const props = buildMpvBufferCacheProps(bufferCache);
+        for (const pair of props) {
+            platform.shell.send('mpv-set-prop', pair);
+        }
+    }, [platform.shell, bufferCache, video.state.stream]);
     const metaItemContent = player.metaItem !== null && player.metaItem.type === 'Ready' ? player.metaItem.content : null;
 
     const isEpg = (player.live ?? null) !== null;
@@ -167,11 +197,44 @@ const Player = () => {
         }
         return null;
     }, [isEpg, currentEpgVideo, metaItemContent, activeVideoId, player.seriesInfo]);
+    const animeFillers = useAnimeFillers({
+        imdbId: metaItemContent?.id,
+        title: metaItemContent?.name,
+        season: player.seriesInfo?.season,
+        videos: metaItemContent?.videos,
+        enabled: !isEpg && activeVideo !== null,
+    });
+    const activeVideoIsFiller = activeVideo !== null && animeFillers.isFiller(activeVideo.season, activeVideo.episode);
+    const activeVideoIsMixed = activeVideo !== null && animeFillers.isMixed(activeVideo.season, activeVideo.episode);
     const epgNow = useLiveRefresh('Player', 'player', isEpg, EPG_PLAYER_NOW_REFRESH_INTERVAL);
     const livePlayback = isEpg || video.state.live !== null;
     const seekStart = livePlayback ? video.state.live?.start : 0;
     const seekEnd = livePlayback ? video.state.live?.end : video.state.duration;
     const canSeek = Number.isFinite(seekStart) && Number.isFinite(seekEnd) && seekEnd > seekStart && Number.isFinite(video.state.time);
+    const pendingSeek = React.useRef(null);
+    const openingMarkers = useOpeningMarkers(
+        activeVideoId ?? urlParams.id ?? null,
+        !livePlayback && video.state.loaded ? urlParams.stream : undefined,
+        video.state.duration
+    );
+    const videoStateRef = React.useRef({ time: null, volume: null, paused: null });
+    videoStateRef.current.time = video.state.time;
+    videoStateRef.current.volume = video.state.volume;
+    videoStateRef.current.paused = video.state.paused;
+
+    const indicatorVideoState = React.useMemo(() => ({
+        playbackSpeed: video.state.playbackSpeed,
+        extraSubtitlesDelay: video.state.extraSubtitlesDelay,
+        videoScale: video.state.videoScale,
+    }), [video.state.playbackSpeed, video.state.extraSubtitlesDelay, video.state.videoScale]);
+
+    const setOpeningMarker = React.useCallback((action, explicitTime) => {
+        const element = video.containerRef.current?.querySelector('video');
+        const time = explicitTime ?? (element?.readyState > 0 && Number.isFinite(element.currentTime)
+            ? element.currentTime * 1000
+            : videoStateRef.current.time);
+        return openingMarkers.setMarker(action, time);
+    }, [openingMarkers.setMarker, video.containerRef]);
     const [nextVideoPopupDismissal, setNextVideoPopupDismissal] = React.useState(null);
     const nextVideoPopupDismissed = nextVideoPopupDismissal !== null && nextVideoPopupDismissal.stream === video.state.stream &&
         (!isEpg || nextVideoPopupDismissal.programId === currentEpgVideo?.id);
@@ -180,6 +243,7 @@ const Player = () => {
             return;
         }
         const target = Math.max(seekStart, Math.min(seekEnd, time));
+        pendingSeek.current = { target, expiresAt: performance.now() + 3000 };
         video.setTime(target);
         seek(target, video.state.duration, video.state.manifest?.name);
     }, [canSeek, seekStart, seekEnd, video.state.duration, video.state.manifest]);
@@ -197,18 +261,55 @@ const Player = () => {
         onSeek: commitSeek,
         setSeeking,
     });
+    const [mediaChapters, setMediaChapters] = React.useState([]);
+    React.useEffect(() => {
+        setMediaChapters([]);
+        const shell = platform.shell;
+        if (!shell.active || !video.state.loaded) return;
+        shell.send('mpv-observe-prop', 'chapter-list');
+        const onProp = (args) => {
+            if (args?.name === 'chapter-list' && Array.isArray(args.data)) {
+                setMediaChapters(args.data);
+            }
+        };
+        shell.on('mpv-prop-change', onProp);
+        return () => {
+            shell.off('mpv-prop-change', onProp);
+        };
+    }, [platform.shell, video.state.stream, video.state.loaded]);
+
+    const activeStreamUrl = React.useMemo(() => {
+        const isHttpUrl = (value) => typeof value === 'string' && /^https?:\/\//i.test(value);
+        const selected = player.selected?.stream;
+        const deepLink = selected?.deepLinks?.externalPlayer?.streaming;
+        if (selected?.behaviorHints?.proxyHeaders && isHttpUrl(deepLink)) return deepLink;
+        if (isHttpUrl(video.state.stream?.url)) return video.state.stream.url;
+        if (isHttpUrl(selected?.url)) return selected.url;
+        const loadedUrl = player.stream?.type === 'Ready' ? player.stream.content?.url : undefined;
+        if (isHttpUrl(loadedUrl)) return loadedUrl;
+        return isHttpUrl(deepLink) ? deepLink : null;
+    }, [player.selected, player.stream, video.state.stream]);
+
     const {
         activeAction: activeSkipAction,
+        activeSegmentKey: activeSkipSegmentKey,
         outroStartMs: skipOutroStartMs,
+        timelineMarkersMs,
         dismissCurrent: dismissSkipSegment,
         skipCurrent: triggerSkipSegment,
     } = useSkipSegments({
         imdbId: metaItemContent?.id ?? urlParams.id ?? null,
-        season: player.seriesInfo?.season ?? null,
-        episode: player.seriesInfo?.episode ?? null,
+        season: activeVideo?.season ?? player.seriesInfo?.season ?? null,
+        episode: activeVideo?.episode ?? player.seriesInfo?.episode ?? null,
+        episodeTitle: activeVideo?.title,
+        showTitle: metaItemContent?.name ?? null,
+        videos: metaItemContent?.videos ?? null,
+        opening: openingMarkers.opening,
         currentTimeMs: video.state.time,
         durationMs: video.state.duration,
         introOutro: player.introOutro ?? player.introData ?? null,
+        chapters: mediaChapters,
+        streamUrl: activeStreamUrl,
         extraSubtitlesPreview: video.state.extraSubtitlesPreview,
         onSeekMs: onSeekRequested,
     });
@@ -234,11 +335,13 @@ const Player = () => {
     const nextVideoPopupVisible = nextVideoPopupOpen && activeSkipAction === null;
     const [sideDrawerOpen, , closeSideDrawer, toggleSideDrawer] = useBinaryState(false);
     const [buttonsMenuOpen, , closeButtonsMenu, toggleButtonsMenu] = useBinaryState(false);
+    const [sourcePickerOpen, openSourcePicker, closeSourcePicker] = useBinaryState(false);
+    const sourceSwitchRef = React.useRef(null);
 
     const menusOpen = React.useMemo(() => {
-        return optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen || buttonsMenuOpen || nextVideoPopupVisible;
-    }, [optionsMenuOpen, subtitlesMenuOpen, liveSyncMenuOpen, audioMenuOpen, speedMenuOpen, statisticsMenuOpen, castDevicesMenuOpen, sideDrawerOpen, buttonsMenuOpen, nextVideoPopupVisible]);
-    const skipShortcutBlocked = optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen;
+        return optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen || buttonsMenuOpen || sourcePickerOpen || nextVideoPopupVisible;
+    }, [optionsMenuOpen, subtitlesMenuOpen, liveSyncMenuOpen, audioMenuOpen, speedMenuOpen, statisticsMenuOpen, castDevicesMenuOpen, sideDrawerOpen, buttonsMenuOpen, sourcePickerOpen, nextVideoPopupVisible]);
+    const skipShortcutBlocked = optionsMenuOpen || subtitlesMenuOpen || liveSyncMenuOpen || audioMenuOpen || speedMenuOpen || statisticsMenuOpen || castDevicesMenuOpen || sideDrawerOpen || sourcePickerOpen;
 
     const closeMenus = React.useCallback(() => {
         closeOptionsMenu();
@@ -250,7 +353,8 @@ const Player = () => {
         closeCastDevicesMenu();
         closeSideDrawer();
         closeButtonsMenu();
-    }, []);
+        closeSourcePicker();
+    }, [closeSourcePicker]);
 
     const castDevices = React.useMemo(() => {
         return playbackDevices
@@ -315,6 +419,9 @@ const Player = () => {
         liveSyncMenuProps,
     } = useSubtitles({
         player,
+        videoId: urlParams.videoId ?? null,
+        seriesTitle: metaItemContent?.name,
+        absoluteEpisode: activeVideo?.absoluteEpisode ?? activeVideo?.absoluteNumber ?? null,
         video,
         settings,
         streamStateChanged,
@@ -327,6 +434,18 @@ const Player = () => {
         onCaptionsToggle,
     });
 
+    const {
+        canOverrideStyle,
+        canResizeNativeSubtitles,
+        useOwnStyle,
+        onToggleStyle,
+        menuOverrideProps,
+    } = useNativeSubtitleStyle({
+        platformShell: platform.shell,
+        videoState: video.state,
+        settings,
+        setEmbeddedSubtitleStyleOverride: video.setEmbeddedSubtitleStyleOverride,
+    });
     const playingOnExternalDevice = React.useRef(false);
     const { castToDevice, stopBeforeLocalPlay, isCasting } = useCastDevice(castStreamingUrl, streamingServer.casting, video, playingOnExternalDevice);
     const onCastDeviceSelected = (deviceId) => {
@@ -338,7 +457,7 @@ const Player = () => {
     const VIDEO_SCALES = ['contain', 'cover', 'fill'];
     const VIDEO_SCALE_LABELS = { contain: t('PLAYER_SCALE_FIT'), cover: t('PLAYER_SCALE_CROP'), fill: t('PLAYER_SCALE_STRETCH') };
 
-    const playbackSpeedHold = usePlaybackSpeedHold(routeFocused && !menusOpen, video.state.stream, video.state.playbackSpeed, video.setPlaybackSpeed);
+    const playbackSpeedHold = usePlaybackSpeedHold(routeFocused && !menusOpen, video.state.stream, video.state.playbackSpeed, video.setPlaybackSpeed, holdSpaceSpeed);
     const {
         start: startPlaybackSpeedHold,
         finish: finishPlaybackSpeedHold,
@@ -354,183 +473,125 @@ const Player = () => {
     const activeBingeGroup = player.selected?.stream?.behaviorHints?.bingeGroup ??
         (player.stream?.type === 'Ready' ? player.stream.content?.behaviorHints?.bingeGroup : null) ??
         null;
-    const activeStreamType = urlParams.type ?? metaItemContent?.type ?? null;
+    // Prefer the loaded canonical metadata once available for metadata lookups.
+    const activeStreamType = metaItemContent?.type ?? urlParams.type ?? null;
     const activeMetaTransportUrl = urlParams.metaTransportUrl ?? player.selected?.metaRequest?.base ?? null;
-    const activeMetaId = urlParams.id ?? metaItemContent?.id ?? null;
-    const metaGenres = React.useMemo(() => {
-        if (!metaItemContent) {
-            return [];
-        }
-        if (Array.isArray(metaItemContent.genres) && metaItemContent.genres.length > 0) {
-            return metaItemContent.genres;
-        }
-        if (Array.isArray(metaItemContent.links)) {
-            return metaItemContent.links
-                .filter((link) => link?.category === 'Genres' && typeof link?.name === 'string')
-                .map((link) => link.name);
-        }
-        return [];
-    }, [metaItemContent]);
+    const activeMetaId = metaItemContent?.id ?? urlParams.id ?? null;
+    const sourcesVideoId = activeVideoId ?? (activeStreamType === 'movie' ? activeMetaId : null);
+    const canChangeSource = !isEpg && Boolean(activeStreamType && activeMetaId && sourcesVideoId);
+    const contentAdvisoryStreamKey = activeVideoId ?? player.selected?.stream?.url ?? video.state.stream;
+
+    React.useEffect(() => {
+        if (!settings.bingeWatching || !hasCurrentSelection || !video.state.loaded || activeStreamType !== 'series') return;
+        const streamTransportUrl = player.selected?.streamRequest?.base ?? urlParams.streamTransportUrl;
+        const addon = profile.addons.find((item) => item.transportUrl === streamTransportUrl);
+        const meta = profile.addons.find((item) => item.transportUrl === activeMetaTransportUrl);
+        if (addon && player.selected?.stream) rememberSource(profile.auth?.user?._id || 'guest',
+            activeMetaId, addon.manifest.id, meta?.manifest.id ?? null, player.selected.stream);
+    }, [settings.bingeWatching, hasCurrentSelection, video.state.loaded, activeStreamType, activeMetaId,
+        activeMetaTransportUrl, urlParams.streamTransportUrl, profile, player.selected]);
 
     const currentStreamRef = React.useRef(video.state.stream);
     currentStreamRef.current = video.state.stream;
-    const unmountedRef = React.useRef(false);
-    const preloadedNextBingeRef = React.useRef(null);
-    const pendingBingeResolveRef = React.useRef(null);
-    const navigatingNextRef = React.useRef(false);
 
     React.useEffect(() => {
         setActionHudEvent(null);
-        navigatingNextRef.current = false;
-        preloadedNextBingeRef.current = null;
-        if (pendingBingeResolveRef.current) {
-            pendingBingeResolveRef.current.controller.abort();
-            pendingBingeResolveRef.current = null;
-        }
     }, [video.state.stream]);
 
+    const lastPlayPause = React.useRef(null);
     React.useEffect(() => {
-        unmountedRef.current = false;
-        return () => {
-            unmountedRef.current = true;
-            if (pendingBingeResolveRef.current) {
-                pendingBingeResolveRef.current.controller.abort();
-                pendingBingeResolveRef.current = null;
-            }
-        };
-    }, []);
-
-    const resolveBingePlayerPath = React.useCallback(async (nextVideoItem) => {
-        const nextVideoId = nextVideoItem?.id;
-        if (!nextVideoId || !urlParams.streamTransportUrl || !activeBingeGroup || !activeStreamType) {
-            return null;
+        const previous = lastPlayPause.current;
+        const paused = video.state.paused;
+        lastPlayPause.current = routeFocused && video.state.loaded && typeof paused === 'boolean'
+            ? { stream: video.state.stream, paused }
+            : null;
+        if (showPlayPauseHud && lastPlayPause.current && previous?.stream === video.state.stream &&
+            previous?.paused !== paused) {
+            triggerActionHud(paused ? 'paused' : 'playing');
         }
+    }, [routeFocused, showPlayPauseHud, triggerActionHud, video.state.loaded, video.state.paused, video.state.stream]);
 
-        const streamAtStart = currentStreamRef.current;
-        if (
-            preloadedNextBingeRef.current &&
-            preloadedNextBingeRef.current.stream === streamAtStart &&
-            preloadedNextBingeRef.current.nextVideoId === nextVideoId
-        ) {
-            return preloadedNextBingeRef.current.path;
+    const encodeStream = React.useCallback((stream) => core.transport.encodeStream(stream), [core.transport]);
+    const navigateReplace = React.useCallback((path) => navigate(path, { replace: true }), [navigate]);
+
+    const {
+        preloadedReady: nextEpisodePreloadedReady,
+        countdownSec: nextEpisodeCountdownSec,
+        cancelCountdown: cancelNextEpisodeCountdown,
+        navigateToNextVideo: handleNextVideoNavigation,
+    } = useBingeTransition({
+        isEpg,
+        bingeWatching: settings.bingeWatching,
+        nextVideo: player.nextVideo,
+        remainingSec: !isEpg && nextVideoRemainingTime !== null ? nextVideoRemainingTime / 1000 : null,
+        inOutro: !isEpg && (
+            (outro !== null && video.state.time !== null && video.state.time >= outro) ||
+            activeSkipAction?.type === 'outro' ||
+            activeSkipAction?.type === 'postCredits'
+        ),
+        nextVideoPopupOpen: !isEpg && nextVideoPopupVisible,
+        paused: video.state.paused === true || activeSkipAction?.type === 'postCredits',
+        streamKey: video.state.stream,
+        currentStream: player.selected?.stream ?? null,
+        libraryBingeGroup: activeBingeGroup,
+        streamTransportUrl: urlParams.streamTransportUrl,
+        metaTransportUrl: activeMetaTransportUrl,
+        streamType: activeStreamType,
+        metaId: activeMetaId,
+        encodeStream,
+        toPath,
+        onBeforeNextVideo: nextVideo,
+        onNavigate: navigateReplace,
+        onGoBack: goBack,
+    });
+
+    const episodeMinutes = Number.parseFloat(activeVideo?.runtime ?? metaItemContent?.runtime);
+    const likelyShortExtra = !isEpg && activeStreamType === 'series' && episodeMinutes >= 10 &&
+        video.state.duration > 0 && video.state.duration <= 180_000 && video.state.duration < episodeMinutes * 15_000;
+    const onChangeSource = React.useCallback(() => {
+        closeMenus();
+        openSourcePicker();
+    }, [closeMenus, openSourcePicker]);
+    const onSelectSource = React.useCallback((path) => {
+        closeSourcePicker();
+        const targetPathname = path.split('?')[0];
+        const selectedPath = toPath(player.selected?.stream?.deepLinks?.player ?? '').split('?')[0];
+        if (targetPathname === pathname || targetPathname === selectedPath) return;
+        const time = hasCurrentSelection && video.state.loaded && !likelyShortExtra && Number.isFinite(video.state.time)
+            ? video.state.time : null;
+        if (hasCurrentSelection && video.state.loaded && !likelyShortExtra) {
+            timeChanged(video.state.time, video.state.duration, video.state.manifest?.name);
         }
-
-        if (
-            pendingBingeResolveRef.current &&
-            pendingBingeResolveRef.current.stream === streamAtStart &&
-            pendingBingeResolveRef.current.nextVideoId === nextVideoId
-        ) {
-            return pendingBingeResolveRef.current.promise;
-        }
-
-        const streamUrl = buildAddonStreamUrl(urlParams.streamTransportUrl, activeStreamType, nextVideoId);
-        if (!streamUrl) {
-            return null;
-        }
-
-        const controller = new AbortController();
-        const timeoutId = globalThis.setTimeout(() => {
-            controller.abort();
-        }, 4000);
-
-        const promise = (async () => {
-            try {
-                const response = await fetch(streamUrl, {
-                    method: 'GET',
-                    signal: controller.signal,
-                });
-                if (!response.ok || controller.signal.aborted) {
-                    return null;
-                }
-                const data = await response.json();
-                if (controller.signal.aborted) {
-                    return null;
-                }
-                const streams = Array.isArray(data?.streams) ? data.streams : [];
-                const matched = matchBingeStream(streams, activeBingeGroup);
-                if (!matched) {
-                    return null;
-                }
-                const encodedStream = await core.transport.encodeStream(matched);
-                if (typeof encodedStream !== 'string' || encodedStream.length === 0 || controller.signal.aborted) {
-                    return null;
-                }
-                const playerPath = buildPlayerRoutePath({
-                    encodedStream,
-                    streamTransportUrl: urlParams.streamTransportUrl,
-                    metaTransportUrl: activeMetaTransportUrl,
-                    type: activeStreamType,
-                    id: activeMetaId,
-                    videoId: nextVideoId,
-                });
-                if (!unmountedRef.current && currentStreamRef.current === streamAtStart) {
-                    preloadedNextBingeRef.current = {
-                        stream: streamAtStart,
-                        nextVideoId,
-                        path: playerPath,
-                    };
-                }
-                return playerPath;
-            } catch {
-                return null;
-            } finally {
-                globalThis.clearTimeout(timeoutId);
-                if (pendingBingeResolveRef.current?.promise === promise) {
-                    pendingBingeResolveRef.current = null;
-                }
-            }
-        })();
-
-        pendingBingeResolveRef.current = {
-            stream: streamAtStart,
-            nextVideoId,
-            promise,
-            controller,
-        };
-
-        return promise;
-    }, [urlParams.streamTransportUrl, activeBingeGroup, activeStreamType, activeMetaTransportUrl, activeMetaId, core.transport]);
-
-    const handleNextVideoNavigation = React.useCallback(async (nextVideoItem, bingeWatching, isEnded) => {
-        if (isEnded && !bingeWatching) {
-            nextVideo();
-            goBack();
-            return;
-        }
-
-        const deepLinks = nextVideoItem?.deepLinks;
-        if (deepLinks?.player) {
-            nextVideo();
-            navigate(toPath(deepLinks.player), { replace: true });
-            return;
-        }
-
-        if (navigatingNextRef.current) {
-            return;
-        }
-        navigatingNextRef.current = true;
-        const streamAtStart = currentStreamRef.current;
-
-        try {
-            const resolvedPath = await resolveBingePlayerPath(nextVideoItem);
-            if (unmountedRef.current || currentStreamRef.current !== streamAtStart) {
-                return;
-            }
-            nextVideo();
-            if (resolvedPath) {
-                navigate(resolvedPath, { replace: true });
-            } else if (deepLinks?.metaDetailsStreams) {
-                navigate(toPath(deepLinks.metaDetailsStreams), { replace: true });
-            }
-        } finally {
-            if (!unmountedRef.current && currentStreamRef.current === streamAtStart) {
-                navigatingNextRef.current = false;
-            }
-        }
-    }, [navigate, goBack, nextVideo, resolveBingePlayerPath]);
+        sourceSwitchRef.current = { pathname: targetPathname, previousSelection: player.selected, time, paused: video.state.paused };
+        navigate(path, { replace: true });
+    }, [closeSourcePicker, pathname, hasCurrentSelection, likelyShortExtra, navigate, player.selected, timeChanged,
+        video.state.duration, video.state.loaded, video.state.manifest?.name, video.state.time, video.state.paused]);
+    const shortNotice = React.useRef(null);
+    React.useEffect(() => {
+        if (!likelyShortExtra || shortNotice.current === video.state.stream) return;
+        shortNotice.current = video.state.stream;
+        toast.show({ type: 'warning', title: 'This source may be an opening or a sample',
+            message: 'The file is under three minutes. Select another source for the full episode. Your episode progress is preserved.',
+            timeout: 8500 });
+    }, [likelyShortExtra, video.state.stream, toast]);
 
     const onEnded = React.useCallback(() => {
+        if (likelyShortExtra) { goBack(); return; }
         ended();
+        if (traktSessionRef.current.active) {
+            const s = traktSessionRef.current;
+            s.stopped = true;
+            void scrobbleTrakt({
+                helperBaseUrl: s.helperBaseUrl,
+                token: s.token,
+                action: 'stop',
+                type: s.type,
+                id: s.id,
+                videoId: s.videoId,
+                progress: 100,
+                keepalive: true,
+            });
+        }
 
         if (isEpg) {
             return;
@@ -541,7 +602,7 @@ const Player = () => {
         } else {
             goBack();
         }
-    }, [isEpg, player.nextVideo, profile.settings.bingeWatching, handleNextVideoNavigation, ended, goBack]);
+    }, [isEpg, likelyShortExtra, player.nextVideo, profile.settings.bingeWatching, handleNextVideoNavigation, ended, goBack]);
 
     const onError = React.useCallback((error) => {
         console.error('Player', error);
@@ -603,6 +664,14 @@ const Player = () => {
     }, [keyboardSeekTime, immersed, casting, video.state.paused, menusOpen]);
 
     React.useEffect(() => {
+        const shell = platform.shell;
+        if (!shell.active || !shell.capabilities.idlePlaybackThrottle) return;
+        // External captions can use the web playback clock to schedule cue changes.
+        shell.send('playback-overlay-idle', Boolean(overlayHidden && !selectedExtraSubtitleTrackId));
+        return () => shell.send('playback-overlay-idle', false);
+    }, [platform.shell, overlayHidden, selectedExtraSubtitleTrackId]);
+
+    React.useEffect(() => {
         if (!video.state.manifest?.props.includes('subtitlesOffsetMinimum')) {
             return;
         }
@@ -656,39 +725,6 @@ const Player = () => {
             void handleNextVideoNavigation(player.nextVideo, profile.settings.bingeWatching, false);
         }
     }, [player.nextVideo, isEpg, handleNextVideoNavigation, profile.settings.bingeWatching, cancelKeyboardSeek]);
-
-    const {
-        preloadedReady: nextEpisodePreloadedReady,
-        countdownSec: nextEpisodeCountdownSec,
-        cancelCountdown: cancelNextEpisodeCountdown,
-    } = useNextEpisodePreload({
-        hasNextVideo: !isEpg && player.nextVideo !== null,
-        remainingSec: !isEpg && nextVideoRemainingTime !== null ? nextVideoRemainingTime / 1000 : null,
-        inOutro: !isEpg && (
-            (outro !== null && video.state.time !== null && video.state.time >= outro) ||
-            activeSkipAction?.type === 'outro' ||
-            activeSkipAction?.type === 'postCredits'
-        ),
-        nextVideoPopupOpen: !isEpg && nextVideoPopupVisible,
-        paused: video.state.paused === true || activeSkipAction?.type === 'postCredits',
-        streamKey: video.state.stream,
-        currentStream: player.selected?.stream ?? null,
-        nextVideoDeepLinkPlayer: player.nextVideo?.deepLinks?.player ?? null,
-        libraryBingeGroup: activeBingeGroup,
-        onPlayNext: onNextVideoRequested,
-    });
-
-    React.useEffect(() => {
-        if (
-            !isEpg &&
-            settings.bingeWatching &&
-            nextEpisodePreloadedReady &&
-            player.nextVideo !== null &&
-            !player.nextVideo.deepLinks?.player
-        ) {
-            void resolveBingePlayerPath(player.nextVideo);
-        }
-    }, [isEpg, settings.bingeWatching, nextEpisodePreloadedReady, player.nextVideo, resolveBingePlayerPath]);
 
     const onDismissNextVideoPopup = React.useCallback(() => {
         cancelNextEpisodeCountdown();
@@ -830,17 +866,120 @@ const Player = () => {
         };
     }, [onPlayPause, onGamepadSeekAndVol]);
 
+    const traktInfo = profile.auth?.user?.trakt;
+    const traktToken = traktInfo && typeof traktInfo.access_token === 'string' &&
+        (Date.now() / 1000) < ((traktInfo.created_at || 0) + (traktInfo.expires_in || 0))
+        ? traktInfo.access_token
+        : null;
+    const traktSessionRef = React.useRef({
+        active: false,
+        stopped: false,
+        lastAction: null,
+        helperBaseUrl: helperUrl,
+        token: traktToken,
+        type: urlParams.type,
+        id: urlParams.id,
+        videoId: urlParams.videoId,
+        progress: 0,
+    });
+    const currentProgressPct = typeof video.state.time === 'number' && typeof video.state.duration === 'number' && video.state.duration > 0
+        ? Math.max(0, Math.min(100, (video.state.time / video.state.duration) * 100))
+        : 0;
+    traktSessionRef.current.helperBaseUrl = helperUrl;
+    traktSessionRef.current.token = traktToken;
+    traktSessionRef.current.type = urlParams.type;
+    traktSessionRef.current.id = urlParams.id;
+    traktSessionRef.current.videoId = urlParams.videoId;
+    if (video.state.loaded && currentProgressPct > 0) {
+        traktSessionRef.current.progress = currentProgressPct;
+    }
+
+    React.useEffect(() => {
+        const s = traktSessionRef.current;
+        const sessionType = urlParams.type;
+        const sessionId = urlParams.id;
+        const sessionVideoId = urlParams.videoId;
+        const sessionToken = traktToken;
+        s.active = false;
+        s.stopped = false;
+        s.lastAction = null;
+        s.progress = 0;
+        return () => {
+            if (s.active && !s.stopped && sessionToken) {
+                s.stopped = true;
+                void scrobbleTrakt({
+                    helperBaseUrl: s.helperBaseUrl,
+                    token: sessionToken,
+                    action: 'stop',
+                    type: sessionType,
+                    id: sessionId,
+                    videoId: sessionVideoId,
+                    progress: s.progress,
+                    keepalive: true,
+                });
+            }
+        };
+    }, [urlParams.type, urlParams.id, urlParams.videoId, traktToken]);
+
+    React.useEffect(() => {
+        if (!traktToken || isEpg || likelyShortExtra || !hasCurrentSelection || !video.state.loaded || video.state.paused === null) {
+            return;
+        }
+        const s = traktSessionRef.current;
+        const action = video.state.paused ? 'pause' : 'start';
+        if (s.lastAction === action) return;
+        s.active = true;
+        s.stopped = false;
+        s.lastAction = action;
+        void scrobbleTrakt({
+            helperBaseUrl: helperUrl,
+            token: traktToken,
+            action,
+            type: urlParams.type,
+            id: urlParams.id,
+            videoId: urlParams.videoId,
+            progress: s.progress,
+        });
+    }, [traktToken, helperUrl, isEpg, likelyShortExtra, hasCurrentSelection, video.state.loaded, video.state.paused, urlParams.type, urlParams.id, urlParams.videoId]);
+
+    const resumeToken = queryParams.has('resume') ? traktToken : null;
+    const [bookmarkResult, setBookmarkResult] = React.useState(null);
+    const appliedBookmark = React.useRef(null);
+    const bookmarkKey = JSON.stringify([profile.auth?.user?._id, urlParams.type, urlParams.id, urlParams.videoId]);
+    React.useEffect(() => {
+        if (!resumeToken) return;
+        const controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1800)]);
+        readTraktBookmark(resumeToken, urlParams.type, urlParams.id, urlParams.videoId, signal, helperUrl).then((item) => {
+            if (!controller.signal.aborted) setBookmarkResult({ key: bookmarkKey, item });
+        });
+        return () => controller.abort();
+    }, [resumeToken, bookmarkKey, urlParams.type, urlParams.id, urlParams.videoId, helperUrl]);
+    const waitingForBookmark = Boolean(resumeToken && bookmarkResult?.key !== bookmarkKey);
+    const previousLibraryState = React.useRef(null);
+    React.useEffect(() => {
+        const bookmark = bookmarkResult?.key === bookmarkKey && bookmarkResult.item;
+        if (!resumeToken || !bookmark || !video.state.loaded || !video.state.duration ||
+            likelyShortExtra || appliedBookmark.current === bookmarkResult || !hasCurrentSelection) return;
+        appliedBookmark.current = bookmarkResult;
+        const saved = previousLibraryState.current;
+        const modified = saved?.lastWatched || saved?.mtime;
+        const localTimestamp = typeof modified === 'number' ? modified : Date.parse(modified);
+        if (saved?.video_id === urlParams.videoId && saved?.timeOffset > 0 &&
+            (!Number.isFinite(localTimestamp) || localTimestamp >= Date.parse(bookmark.paused_at))) return;
+        video.setTime(Math.round(video.state.duration * bookmark.progress / 100));
+    }, [resumeToken, bookmarkResult, bookmarkKey, video.state.loaded, video.state.duration, likelyShortExtra, hasCurrentSelection, urlParams.videoId, video.setTime]);
     const [torrentMetadataTimedOutFor, setTorrentMetadataTimedOutFor] = React.useState(null);
     const torrentMetadataTimedOut = torrentMetadataTimedOutFor === player.selected;
     const {
         activeAdvisory,
         clearActiveAdvisory,
     } = useContentAdvisory({
-        streamKey: video.state.stream,
+        streamKey: contentAdvisoryStreamKey,
+        videoId: activeVideoId,
         type: activeStreamType,
         imdbId: activeMetaId,
-        metaGenres,
-        currentTimeMs: video.state.time,
+        loadedMeta: metaItemContent,
         loaded: video.state.loaded,
         paused: video.state.paused,
         hasError: error !== null,
@@ -849,7 +988,7 @@ const Player = () => {
     const waitingForTorrentEpisode = !torrentMetadataTimedOut && player.metaItem?.type === 'Loading' &&
         !casting && streamingServer.baseUrl !== null &&
         player.selected?.streamRequest?.path?.type === 'series' &&
-        typeof player.selected.stream.infoHash === 'string' &&
+        typeof player.selected.stream.infoHash === 'string' && !/^https?:/i.test(player.selected.stream.url || '') &&
         (player.selected.stream.fileIdx === null || typeof player.selected.stream.fileIdx === 'undefined') &&
         !player.selected.stream.fileMustInclude?.length;
 
@@ -859,25 +998,43 @@ const Player = () => {
         return () => clearTimeout(timeout);
     }, [player.selected, waitingForTorrentEpisode]);
 
+    // The selected route owns playback even when core re-resolves the stream.
+    const loadedPlaybackKey = React.useRef(null);
+    const playbackKey = JSON.stringify([
+        urlParams.stream, urlParams.videoId, urlParams.streamTransportUrl, forceTranscoding, casting,
+    ]);
     React.useEffect(() => {
-        setError(null);
-        cancelKeyboardSeek();
-        video.unload();
-
-        if (player.selected && player.stream?.type === 'Ready' && streamingServer.settings?.type !== 'Loading' && !waitingForTorrentEpisode) {
+        if (loadedPlaybackKey.current === playbackKey) return;
+        const sourceSwitch = sourceSwitchRef.current?.pathname === pathname ? sourceSwitchRef.current : null;
+        if (sourceSwitch && sourceSwitch.previousSelection === player.selected) return;
+        if (loadedPlaybackKey.current !== null) {
+            loadedPlaybackKey.current = null;
+            video.unload();
+        }
+        if (hasCurrentSelection && player.selected && player.stream?.type === 'Ready' && streamingServer.settings?.type !== 'Loading' && !waitingForTorrentEpisode && !waitingForBookmark) {
+            loadedPlaybackKey.current = playbackKey;
+            sourceSwitchRef.current = null;
+            pendingSeek.current = null;
+            setError(null);
+            cancelKeyboardSeek();
+            previousLibraryState.current = { ...player.libraryItem?.state, mtime: player.libraryItem?._mtime };
             video.load({
+                diskCacheSourceUrl: !casting && !isEpg &&
+                    ['127.0.0.1', 'localhost'].includes(window.location.hostname) &&
+                    /^https?:\/\/(?:localhost|127\.0\.0\.1):1147[012]\/?$/.test(streamingServer.selected?.transportUrl || '') ?
+                    player.selected.stream.url : null,
                 stream: {
                     ...player.stream.content,
                     subtitles: streamSubtitles
                 },
-                autoplay: true,
-                time: !isEpg && player.libraryItem !== null &&
+                autoplay: sourceSwitch?.paused !== true,
+                time: sourceSwitch?.time ?? (!isEpg && player.libraryItem !== null &&
                     player.selected.streamRequest !== null &&
                     player.selected.streamRequest.path !== null &&
                     player.libraryItem.state.video_id === player.selected.streamRequest.path.id ?
                     player.libraryItem.state.timeOffset
                     :
-                    0,
+                    0),
                 forceTranscoding: forceTranscoding || casting,
                 maxAudioChannels: settings.surroundSound ? 32 : 2,
                 audioPassthrough: platform.shell.capabilities.audioPassthrough ? settings.audioPassthrough : undefined,
@@ -893,18 +1050,29 @@ const Player = () => {
                         streamingServer.selected.transportUrl
                     :
                     null,
-                seriesInfo: torrentMetadataTimedOut ? null : player.seriesInfo,
+                // A direct addon URL identifies the chosen file. Episode lookup would
+                // replace it with a guessed torrent member in stremio-video.
+                seriesInfo: /^https?:/.test(player.selected.stream.url || '') ? null :
+                    player.seriesInfo ?? (() => {
+                        const match = /:(\d+):(\d+)$/.exec(activeVideoId || '');
+                        return match ? { season: Number(match[1]), episode: Number(match[2]) } : null;
+                    })(),
                 mediaTitle: player.title,
             }, {
                 chromecastTransport: services.chromecast.active ? services.chromecast.transport : null,
                 shellTransport: platform.shell.active ? platform.shell : null,
             });
         }
-    }, [streamingServer.baseUrl, player.selected, player.stream, streamSubtitles, forceTranscoding, casting, cancelKeyboardSeek, waitingForTorrentEpisode]);
+    }, [playbackKey, pathname, streamingServer.baseUrl, player.selected, player.stream, streamSubtitles, forceTranscoding, casting, cancelKeyboardSeek, waitingForTorrentEpisode, waitingForBookmark, hasCurrentSelection]);
 
     React.useEffect(() => {
-        !seeking && timeChanged(video.state.time, video.state.duration, video.state.manifest?.name);
-    }, [video.state.time, video.state.duration, video.state.manifest, seeking]);
+        if (seeking || likelyShortExtra || !hasCurrentSelection || video.state.time === null ||
+            loadedPlaybackKey.current !== playbackKey) return;
+        const pending = pendingSeek.current;
+        if (pending && performance.now() < pending.expiresAt && Math.abs(video.state.time - pending.target) > 2000) return;
+        pendingSeek.current = null;
+        timeChanged(video.state.time, video.state.duration, video.state.manifest?.name);
+    }, [video.state.time, video.state.duration, video.state.manifest, seeking, likelyShortExtra, hasCurrentSelection, playbackKey, timeChanged]);
 
     React.useEffect(() => {
         if (playingOnExternalDevice.current && video.state.paused === false) {
@@ -1106,9 +1274,7 @@ const Player = () => {
 
     useShortcut('videoScale', onVideoScaleChanged, !menusOpen && video.state.videoScale !== null);
 
-    const selectedStream = player.selected?.stream;
-    const statisticsMenuAvailable = streamingServer?.statistics?.type !== 'Err'
-        && typeof selectedStream?.infoHash === 'string';
+    const statisticsMenuAvailable = typeof statistics.infoHash === 'string';
 
     const finishDetailsHold = React.useCallback(() => {
         const hold = detailsHold.current;
@@ -1156,6 +1322,7 @@ const Player = () => {
 
     useShortcut('exit', React.useCallback(() => {
         closeMenus();
+        if (sourcePickerOpen) return;
         // When escExitFullscreen is enabled, FullscreenProvider handles the first
         // Escape press by leaving fullscreen. Only skip navigating back in that case,
         // otherwise Escape would never exit the player in windowed mode.
@@ -1163,7 +1330,7 @@ const Player = () => {
             return;
         }
         goBack();
-    }, [closeMenus, settings.escExitFullscreen, fullscreen, goBack]));
+    }, [closeMenus, sourcePickerOpen, settings.escExitFullscreen, fullscreen, goBack]));
 
     React.useLayoutEffect(() => {
         if (!routeFocused) {
@@ -1175,6 +1342,10 @@ const Player = () => {
             if (keyboardKey !== 'Space' || e.repeat) return;
             if (menusOpen || detailsHold.current !== null || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
 
+            e.preventDefault();
+            if (controlBarRef.current?.contains(document.activeElement)) {
+                playerRef.current?.focus({ preventScroll: true });
+            }
             startPlaybackSpeedHold('keyboard');
         };
 
@@ -1200,8 +1371,9 @@ const Player = () => {
             }
             if (keyboardKeys.includes('Space')) {
                 const phase = finishPlaybackSpeedHold('keyboard');
-                if (phase === 'pending' && !menusOpen && video.state.paused !== null) {
-                    if (video.state.paused) {
+                const paused = videoStateRef.current.paused;
+                if (phase === 'pending' && !menusOpen && paused !== null) {
+                    if (paused) {
                         onPlayRequested();
                         setSeeking(false);
                     } else {
@@ -1212,13 +1384,14 @@ const Player = () => {
         };
 
         const onWheel = ({ deltaY }) => {
-            if (menusOpen || video.state.volume === null) return;
+            const volume = videoStateRef.current.volume;
+            if (menusOpen || volume === null) return;
 
             if (deltaY > 0) {
-                onVolumeChangeRequested(Math.max(video.state.volume - 5, 0));
+                onVolumeChangeRequested(Math.max(volume - 5, 0));
             } else {
-                if (video.state.volume < 100) {
-                    onVolumeChangeRequested(Math.min(video.state.volume + 5, 100));
+                if (volume < 100) {
+                    onVolumeChangeRequested(Math.min(volume + 5, 100));
                 }
             }
         };
@@ -1263,7 +1436,7 @@ const Player = () => {
             window.removeEventListener('mouseup', onMouseUp);
             window.removeEventListener('blur', onBlur);
         };
-    }, [routeFocused, menusOpen, video.state.volume, video.state.paused, finishDetailsHold, releaseDetailsHold, cancelKeyboardSeek, flushKeyboardSeek, releaseKeyboardSeek, startPlaybackSpeedHold, finishPlaybackSpeedHold, cancelPlaybackSpeedHold]);
+    }, [routeFocused, menusOpen, finishDetailsHold, releaseDetailsHold, cancelKeyboardSeek, flushKeyboardSeek, releaseKeyboardSeek, startPlaybackSpeedHold, finishPlaybackSpeedHold, cancelPlaybackSpeedHold]);
 
     React.useEffect(() => {
         if (!routeFocused || skipShortcutBlocked || !activeSkipAction) {
@@ -1283,7 +1456,10 @@ const Player = () => {
             ) {
                 return;
             }
-            if (event.code === 'KeyS' || event.key === 's' || event.key === 'S') {
+            const keys = getKeyboardShortcutKeys(event);
+            const buttonTarget = target instanceof HTMLElement &&
+                (target.tagName === 'BUTTON' || target.closest('button, a, [role="button"]'));
+            if (keys.includes('S') || (keys.includes('Enter') && !buttonTarget)) {
                 event.preventDefault();
                 event.stopPropagation();
                 triggerSkipSegment();
@@ -1298,11 +1474,13 @@ const Player = () => {
             return;
         }
         const onArrowKeyDown = (event) => {
-            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+            if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
                 return;
             }
             const keyboardKeys = getKeyboardShortcutKeys(event);
-            if (!keyboardKeys.includes('ArrowUp') && !keyboardKeys.includes('ArrowDown')) {
+            const seeking = keyboardKeys.includes('ArrowLeft') || keyboardKeys.includes('ArrowRight');
+            const changingVolume = !event.shiftKey && (keyboardKeys.includes('ArrowUp') || keyboardKeys.includes('ArrowDown'));
+            if (!seeking && !changingVolume) {
                 return;
             }
             const target = event.target;
@@ -1316,6 +1494,10 @@ const Player = () => {
             }
             event.spatialNavigationPrevented = true;
             event.preventDefault();
+            const playerElement = playerRef.current;
+            if (seeking && document.activeElement !== playerElement && playerElement?.contains(document.activeElement)) {
+                playerElement.focus({ preventScroll: true });
+            }
         };
         window.addEventListener('keydown', onArrowKeyDown, true);
         return () => window.removeEventListener('keydown', onArrowKeyDown, true);
@@ -1357,9 +1539,11 @@ const Player = () => {
     }, []);
 
     return (
-        <div ref={playerRef} className={classnames(styles['player-container'], { [styles['overlayHidden']]: overlayHidden })}
+        <div ref={playerRef} tabIndex={-1} className={classnames(styles['player-container'], { [styles['overlayHidden']]: overlayHidden })}
+            data-low-effects={lowEffects || undefined}
             style={{
                 '--nuvio-accent': playerAccentColor,
+                '--nuvio-seekbar-gradient-end': seekbarGradientColor,
                 '--nuvio-accent-contrast': getContrastTextColor(playerAccentColor),
             }}
             data-next-episode-ready={nextEpisodePreloadedReady ? 'true' : undefined}
@@ -1400,6 +1584,10 @@ const Player = () => {
                         className={classnames(styles['layer'], styles['error-layer'])}
                         stream={video.state.stream}
                         {...error}
+                        onRetry={error.playbackInterrupted ? () => {
+                            setError(null);
+                            video.retryInterruptedPlayback();
+                        } : undefined}
                         message={isTorrent && streamingServerOffline
                             ? t('SETTINGS_SERVER_UNAVAILABLE')
                             : t('PLAYER_VIDEO_ERROR_' + error.code, { defaultValue: error.message })}
@@ -1414,8 +1602,9 @@ const Player = () => {
                     null
             }
             {
-                video.state.volume !== null && overlayHidden ?
+                Number.isFinite(video.state.volume) ?
                     <VolumeChangeIndicator
+                        key={playbackKey}
                         muted={video.state.muted}
                         volume={video.state.volume}
                     />
@@ -1431,9 +1620,19 @@ const Player = () => {
                     selectedExtraSubtitlesTrackId={selectedExtraSubtitleTrackId}
                 />
             </ContextMenu>
+            <PauseInfoOverlay
+                paused={video.state.paused}
+                disabled={menusOpen || error !== null || video.state.loaded !== true}
+                metaItem={metaItemContent}
+                video={activeVideo}
+                seriesInfo={player.seriesInfo}
+                title={player.title}
+                timeMs={video.state.paused ? video.state.time : null}
+                durationMs={video.state.duration}
+            />
             <PlayerNavBar
                 className={classnames(styles['layer'], styles['nav-bar-layer'])}
-                title={player.title !== null ? player.title : ''}
+                title={''}
                 hdrInfo={video.state.hdrInfo}
                 onMouseDown={onBarMouseDown}
             />
@@ -1442,6 +1641,7 @@ const Player = () => {
                     <SideDrawerButton
                         className={classnames(styles['layer'], styles['side-drawer-button-layer'], { [styles['hidden']]: sideDrawerOpen })}
                         onClick={toggleSideDrawer}
+                        isEpg={isEpg}
                     />
                     :
                     null
@@ -1465,7 +1665,9 @@ const Player = () => {
                 nextVideo={isEpg ? null : player.nextVideo}
                 stream={player.selected !== null ? player.selected.stream : null}
                 introOutro={player?.introOutro}
+                timedMarkers={timelineMarkersMs}
                 statisticsAvailable={statisticsMenuAvailable}
+                onChangeSource={canChangeSource ? onChangeSource : undefined}
                 onPlayRequested={onPlayRequested}
                 onPauseRequested={onPauseRequested}
                 onNextVideoRequested={onNextVideoRequested}
@@ -1495,11 +1697,19 @@ const Player = () => {
             />
             <Indicator
                 className={classnames(styles['layer'], styles['indicator-layer'])}
-                videoState={video.state}
+                videoState={indicatorVideoState}
                 disabled={subtitlesMenuOpen || speedMenuOpen}
             />
             <SpeedPill speed={playbackSpeedHold.holdingSpeed} />
-            <ActionHud event={actionHudEvent} />
+            <ActionHud event={!showPlayPauseHud && ['paused', 'playing'].includes(actionHudEvent?.type) ? null : actionHudEvent} />
+            {
+                activeVideoIsFiller || activeVideoIsMixed ?
+                    <div className={styles['filler-indicator']} role="status">
+                        {activeVideoIsFiller ? t('FILLER', { defaultValue: 'Filler' }) : t('MIXED', { defaultValue: 'Mixed Canon/Filler' })}
+                    </div>
+                    :
+                    null
+            }
             {
                 activeAdvisory !== null ?
                     <ContentAdvisory
@@ -1527,11 +1737,13 @@ const Player = () => {
             {
                 activeSkipAction !== null ?
                     <IntroOutroPopup
-                        className={classnames(styles['layer'], styles['intro-outro-layer'])}
+                        className={styles['intro-outro-layer']}
                         onClick={triggerSkipSegment}
                         onDismiss={dismissSkipSegment}
                         type={activeSkipAction.type}
                         label={activeSkipAction.label}
+                        segmentKey={activeSkipSegmentKey}
+                        overlayHidden={overlayHidden}
                     />
                     :
                     null
@@ -1564,6 +1776,11 @@ const Player = () => {
                 <SubtitlesMenu
                     className={classnames(styles['layer'], styles['menu-layer'])}
                     {...subtitlesMenuProps}
+                    canOverrideStyle={canOverrideStyle}
+                    canResizeNativeSubtitles={canResizeNativeSubtitles}
+                    useOwnStyle={useOwnStyle}
+                    onToggleStyle={onToggleStyle}
+                    {...menuOverrideProps}
                 />
             </Transition>
             <Transition when={audioMenuOpen} name={'fade'}>
@@ -1585,6 +1802,9 @@ const Player = () => {
                 <OptionsMenu
                     className={classnames(styles['layer'], styles['menu-layer'])}
                     stream={player.selected?.stream}
+                    canMarkOpening={openingMarkers.canMark && video.state.paused === true}
+                    openingMarker={openingMarkers.marker}
+                    onOpeningMarker={setOpeningMarker}
                     playbackDevices={playbackDevices}
                     extraSubtitlesTracks={extraSubtitleTracks}
                     selectedExtraSubtitlesTrackId={selectedExtraSubtitleTrackId}
@@ -1596,6 +1816,15 @@ const Player = () => {
                     onClose={closeLiveSyncMenu}
                 />
             </Transition>
+            {sourcePickerOpen && canChangeSource &&
+                <SourcePicker
+                    type={activeStreamType}
+                    id={activeMetaId}
+                    videoId={sourcesVideoId}
+                    onClose={closeSourcePicker}
+                    onSelectSource={onSelectSource}
+                />
+            }
         </div>
     );
 };

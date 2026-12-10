@@ -1,7 +1,7 @@
 // Copyright (C) 2017-2025 Smart code 203358507
 
 import React from 'react';
-import { UserProfiles } from 'stremio/routes';
+import UserProfiles from 'stremio/routes/UserProfiles';
 import { withCoreSuspender } from 'stremio/common';
 import { ModalsContainerProvider } from 'stremio/router/ModalsContainerContext';
 import styles from './styles';

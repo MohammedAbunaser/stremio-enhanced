@@ -8,16 +8,36 @@ const { useCore } = require('stremio/core');
 const { usePlatform, useProfile, useToast, useStreamingServer } = require('stremio/common');
 const { default: ensureVideoDownloadUrl } = require('stremio/common/ensureVideoDownloadUrl');
 const { default: usePlayOnDevice } = require('../usePlayOnDevice');
+const { exportPlaybackTrace } = require('stremio/enhancements/playbackTrace');
 const Option = require('./Option');
 const styles = require('./styles');
 
-const OptionsMenu = React.memo(React.forwardRef(({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId }, ref) => {
+const OptionsMenu = React.memo(React.forwardRef(({ className, stream, playbackDevices, extraSubtitlesTracks, selectedExtraSubtitlesTrackId, canMarkOpening, openingMarker, onOpeningMarker }, ref) => {
     const { t } = useTranslation();
     const core = useCore();
     const platform = usePlatform();
     const toast = useToast();
     const profile = useProfile();
     const streamingServer = useStreamingServer();
+    const [markerTime, setMarkerTime] = React.useState('');
+    const copyPlaybackTrace = () => {
+        navigator.clipboard.writeText(exportPlaybackTrace()).then(
+            () => toast.show({ type: 'success', title: 'Playback trace copied', timeout: 3000 }),
+            () => toast.show({ type: 'error', title: 'Could not copy playback trace', timeout: 3000 }),
+        );
+    };
+    const updateOpening = (action) => {
+        const time = markerTime.trim() ? Number(markerTime) : undefined;
+        const saved = onOpeningMarker(action, time);
+        toast.show({
+            type: saved ? 'success' : 'error',
+            title: saved
+                ? t('NUVIO_OPENING_MARKER_UPDATED', { defaultValue: 'Opening marker updated' })
+                : t('NUVIO_OPENING_MARKER_INVALID', { defaultValue: 'Check the opening timestamps' }),
+            timeout: 2500,
+        });
+        if (saved) setMarkerTime('');
+    };
     const { streamingUrl, playOnDevice } = usePlayOnDevice(stream);
     const [downloadUrl, magnetUrl] = React.useMemo(() => {
         return stream !== null ?
@@ -171,6 +191,31 @@ const OptionsMenu = React.memo(React.forwardRef(({ className, stream, playbackDe
                     />
                 ))
             }
+            <Option icon={'copy'} label="Copy playback trace" onClick={copyPlaybackTrace} />
+            {canMarkOpening && (
+                <div className={styles['opening-markers']}>
+                    <input
+                        aria-label={t('NUVIO_OPENING_MARKER_TIME', { defaultValue: 'Opening marker time in milliseconds' })}
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder={t('NUVIO_OPENING_CURRENT_FRAME', { defaultValue: 'Current frame (ms)' })}
+                        value={markerTime}
+                        onChange={(event) => setMarkerTime(event.target.value)}
+                    />
+                    <button type="button" onClick={() => updateOpening('start')}>
+                        {t('NUVIO_MARK_OPENING_START', { defaultValue: 'Mark opening start' })}
+                    </button>
+                    <button type="button" disabled={openingMarker?.startMs === undefined} onClick={() => updateOpening('end')}>
+                        {t('NUVIO_MARK_OPENING_END', { defaultValue: 'Mark opening end' })}
+                    </button>
+                    {openingMarker && (
+                        <button type="button" onClick={() => updateOpening('clear')}>
+                            {t('NUVIO_CLEAR_OPENING_MARKER', { defaultValue: 'Clear saved opening' })}
+                        </button>
+                    )}
+                </div>
+            )}
         </div>
     );
 }));
@@ -181,6 +226,9 @@ OptionsMenu.propTypes = {
     playbackDevices: PropTypes.array,
     extraSubtitlesTracks: PropTypes.array,
     selectedExtraSubtitlesTrackId: PropTypes.string,
+    canMarkOpening: PropTypes.bool,
+    openingMarker: PropTypes.object,
+    onOpeningMarker: PropTypes.func,
 };
 
 module.exports = OptionsMenu;

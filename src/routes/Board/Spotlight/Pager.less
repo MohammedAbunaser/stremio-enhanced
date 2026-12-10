@@ -2,12 +2,19 @@
 
 @import (reference) './variables.less';
 
-@fill-duration: 8s;
+@fill-duration: 10s;
 
 .pager {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    padding: 0.3rem 0.4rem;
+    border-radius: 999px;
+    background: rgba(14, 14, 20, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: var(--nuvio-blur, blur(14px) saturate(135%));
+    -webkit-backdrop-filter: var(--nuvio-blur, blur(14px) saturate(135%));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
     overflow: visible;
 
     .control {
@@ -15,23 +22,26 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 2.75rem;
-        height: 2.75rem;
+        width: 2rem;
+        height: 2rem;
         border-radius: 50%;
-        background-color: @media-surface;
-        backdrop-filter: blur(5px);
-        opacity: 0.8;
-        transition: opacity 0.15s @ease, background-color 0.15s @ease;
+        background-color: transparent;
+        color: rgba(255, 255, 255, 0.78);
+        transition: color 0.15s @ease, background-color 0.15s @ease, transform 0.15s @ease;
 
         .icon {
             flex: none;
-            width: 1.1rem;
-            height: 1.1rem;
+            width: 0.95rem;
+            height: 0.95rem;
         }
 
-        &:hover, &:focus {
-            opacity: 1;
-            background-color: @media-surface-strong;
+        &:hover, &:focus-visible {
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.14);
+        }
+
+        &:active {
+            transform: scale(0.92);
         }
     }
 
@@ -39,37 +49,47 @@
         display: flex;
         align-items: center;
         gap: 0.3rem;
-        padding: 0 0.45rem;
+        padding: 0 0.35rem;
 
         .segment {
             flex: none;
             display: flex;
             align-items: center;
-            width: 1.75rem;
-            height: 2.75rem;
-            transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            width: 1.35rem;
+            height: 2rem;
+            transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 
             .bar {
                 position: relative;
                 flex: 1;
-                height: 0.3rem;
-                border-radius: 0.3rem;
-                background-color: color-mix(in srgb, @media-ink 30%, transparent);
-                transition: background-color 0.15s @ease;
+                height: 0.24rem;
+                border-radius: 999px;
+                overflow: hidden;
+                background-color: rgba(255, 255, 255, 0.22);
+                transition: background-color 0.18s @ease;
 
                 .fill {
                     position: absolute;
-                    top: 0;
-                    bottom: 0;
-                    left: 0;
-                    width: 0;
+                    inset: 0;
                     border-radius: inherit;
-                    background-color: @media-ink;
+                    background-color: #ffffff;
+                    transform-origin: left center;
+                    transform: scaleX(0);
+                    will-change: transform;
                 }
             }
 
+            &.past .bar {
+                background-color: rgba(255, 255, 255, 0.42);
+            }
+
             &.on {
-                width: 3.5rem;
+                width: 3.25rem;
+
+                .bar {
+                    background-color: rgba(255, 255, 255, 0.24);
+                    box-shadow: 0 0 10px rgba(255, 255, 255, 0.22);
+                }
 
                 .fill {
                     animation: fill @fill-duration linear forwards;
@@ -78,7 +98,7 @@
             }
 
             &:hover .bar {
-                background-color: color-mix(in srgb, @media-ink 50%, transparent);
+                background-color: rgba(255, 255, 255, 0.45);
             }
 
             &:focus {
@@ -95,16 +115,16 @@
 
 .pager.stopped .segments .segment.on .fill {
     animation: none;
-    width: 100%;
+    transform: scaleX(1);
 }
 
 @keyframes fill {
     from {
-        width: 0;
+        transform: scaleX(0);
     }
 
     to {
-        width: 100%;
+        transform: scaleX(1);
     }
 }
 
@@ -115,13 +135,13 @@
         }
 
         .segments {
-            padding: 0;
+            padding: 0 0.25rem;
 
             .segment {
-                width: 1.5rem;
+                width: 1.15rem;
 
                 &.on {
-                    width: 3rem;
+                    width: 2.75rem;
                 }
             }
         }

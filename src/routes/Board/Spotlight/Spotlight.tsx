@@ -1,12 +1,13 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import classNames from 'classnames';
 import { useCore } from 'stremio/core';
 import Image from 'stremio/components/Image';
 import { useRouteActive } from 'stremio/common/useRouteFocused';
 import useMediaQuery from 'stremio/common/useMediaQuery';
+import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
 import screenSizes from 'stremio/common/screen-sizes.less';
 import useCarousel from './useCarousel';
 import Slide from './Slide';
@@ -17,6 +18,7 @@ type Props = {
     className?: string,
     items: MetaItemPreviewCatalogsWithExtra[],
     sentinelRef?: React.Ref<HTMLDivElement>,
+    offscreen?: boolean,
 };
 
 const SWIPE_THRESHOLD = 40;
@@ -25,17 +27,19 @@ const MOBILE_QUERY = `(max-width: ${screenSizes.xxsmall})`;
 
 const renderNothing = () => null;
 
-const Spotlight = ({ className, items, sentinelRef }: Props) => {
+const Spotlight = ({ className, items, sentinelRef, offscreen = false }: Props) => {
     const { t } = useTranslation();
     const core = useCore();
     const id = useId();
     const routeActive = useRouteActive();
     const isMobile = useMediaQuery(MOBILE_QUERY);
     const [reducedMotion] = useState(() => window.matchMedia(REDUCED_MOTION_QUERY).matches);
+    const [lowEffects, setLowEffects] = useState(() => getSetting('lowEffects'));
+    useEffect(() => subscribeSettings((settings) => setLowEffects(settings.lowEffects)), []);
     const ids = useMemo(() => items.map((item) => item.id), [items]);
     const { index, paused, shown, go, pause, togglePaused } = useCarousel(ids, reducedMotion);
     const swipeStart = useRef<number | null>(null);
-    const stopped = paused || isMobile || !routeActive;
+    const stopped = paused || isMobile || !routeActive || offscreen;
 
     const onPointerDown = (event: React.PointerEvent) => {
         swipeStart.current = event.pointerType === 'touch' ? event.clientX : null;
@@ -48,9 +52,9 @@ const Spotlight = ({ className, items, sentinelRef }: Props) => {
         const distance = event.clientX - swipeStart.current;
         swipeStart.current = null;
         if (distance <= -SWIPE_THRESHOLD) {
-            go(index + 1, true);
+            go(index + 1);
         } else if (distance >= SWIPE_THRESHOLD) {
-            go(index - 1, true);
+            go(index - 1);
         }
     };
     const onPointerCancel = () => {
@@ -69,7 +73,7 @@ const Spotlight = ({ className, items, sentinelRef }: Props) => {
 
     return (
         <section
-            className={classNames(className, styles['spotlight'])}
+            className={classNames(className, styles['spotlight'], { [styles['quiet']]: lowEffects || !routeActive || offscreen })}
             aria-roledescription={'carousel'}
             aria-label={t('BOARD_SPOTLIGHT')}
             onFocus={pause}
@@ -107,11 +111,11 @@ const Spotlight = ({ className, items, sentinelRef }: Props) => {
                 labels={items.map(({ name }) => name)}
                 index={index}
                 stopped={stopped}
-                onSelect={(slide) => go(slide, true)}
-                onPrevious={() => go(index - 1, true)}
-                onNext={() => go(index + 1, true)}
+                onSelect={(slide) => go(slide)}
+                onPrevious={() => go(index - 1)}
+                onNext={() => go(index + 1)}
                 onTogglePause={togglePaused}
-                onCycle={() => go(index + 1, false)}
+                onCycle={() => go(index + 1)}
             />
             <div ref={sentinelRef} className={styles['sentinel']} aria-hidden={'true'} />
         </section>

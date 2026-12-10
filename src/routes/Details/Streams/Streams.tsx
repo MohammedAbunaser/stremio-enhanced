@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { useGoBack } from 'stremio-router';
+import { loadPlayer } from 'stremio/router/loadPlayer';
 import Icon from '@stremio/stremio-icons/react';
 import Button from 'stremio/components/Button';
 import MultiselectMenu from 'stremio/components/MultiselectMenu';
@@ -12,11 +13,12 @@ import { useProfile } from 'stremio/common';
 import useMediaQuery from 'stremio/common/useMediaQuery';
 import useStreamingServer from 'stremio/common/useStreamingServer';
 import { getEpisodeLabel } from 'stremio/common/format';
+import { isStatisticsRow } from 'stremio/core/normalizeStreamResponse';
+import EpisodePicker from '../EpisodePicker';
 import Panel from '../Panel';
 import useEpisodeNavigation from '../useEpisodeNavigation';
 import Placeholder from '../Placeholder';
 import Message from 'stremio/components/Message';
-import EpisodePicker from '../EpisodePicker';
 import OfflineNotice from './OfflineNotice';
 import Stream from './Stream';
 import useStreamsByAddon from './useStreamsByAddon';
@@ -30,6 +32,7 @@ type Props = {
     title?: string,
     onBack?: () => void,
     onEpisodeSearch?: (season: number, episode: number) => void,
+    onSelectSource?: (path: string) => void,
 };
 
 type ReadyStreamsProps = {
@@ -39,9 +42,10 @@ type ReadyStreamsProps = {
     downloadsEnabled: boolean,
     video: Video | null,
     canMarkWatched: boolean,
+    onSelectSource?: (path: string) => void,
 };
 
-const ReadyStreams = ({ groups, showAddonName, playerType, downloadsEnabled, video, canMarkWatched }: ReadyStreamsProps) => {
+const ReadyStreams = ({ groups, showAddonName, playerType, downloadsEnabled, video, canMarkWatched, onSelectSource }: ReadyStreamsProps) => {
     const streamingServer = useStreamingServer();
     return (
         <React.Fragment>
@@ -55,7 +59,15 @@ const ReadyStreams = ({ groups, showAddonName, playerType, downloadsEnabled, vid
                                 null
                         }
                         {
-                            streams.map((stream, index) => (
+                            streams.map((stream, index) => isStatisticsRow(stream) ? (
+                                <section key={index} className={styles['statistics-row']}>
+                                    <div className={styles['statistics-body']}>
+                                        {stream.name ? <h3 className={styles['statistics-title']}>{stream.name}</h3> : null}
+                                        {stream.description ? <div className={styles['statistics-description']}>{stream.description}</div> : null}
+                                    </div>
+                                    <div className={styles['statistics-addon']} title={name}>{name}</div>
+                                </section>
+                            ) : (
                                 <Stream
                                     key={index}
                                     stream={stream}
@@ -66,6 +78,7 @@ const ReadyStreams = ({ groups, showAddonName, playerType, downloadsEnabled, vid
                                     videoId={video?.id}
                                     videoReleased={video?.released}
                                     canMarkWatched={canMarkWatched}
+                                    onSelectSource={onSelectSource}
                                 />
                             ))
                         }
@@ -78,13 +91,19 @@ const ReadyStreams = ({ groups, showAddonName, playerType, downloadsEnabled, vid
 
 const ALL_ADDONS_KEY = 'ALL';
 
-const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisodeSearch }: Props) => {
+const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisodeSearch, onSelectSource }: Props) => {
     const { t } = useTranslation();
     const profile = useProfile();
     const isTouch = useMediaQuery('(hover: none) and (pointer: coarse)');
     const goBack = useGoBack();
     const { openVideos } = useEpisodeNavigation();
     const { groups, loadingCount, total } = useStreamsByAddon(streams);
+    const hasStreams = total > 0;
+    useEffect(() => {
+        if (!hasStreams) return;
+        const preload = window.setTimeout(() => { void loadPlayer().catch(() => undefined); }, 250);
+        return () => window.clearTimeout(preload);
+    }, [hasStreams]);
     const [selectedAddon, setSelectedAddon] = useState(ALL_ADDONS_KEY);
     const effectiveSelectedAddon = groups.some(({ addon }) => addon.transportUrl === selectedAddon) ? selectedAddon : ALL_ADDONS_KEY;
 
@@ -146,7 +165,7 @@ const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisod
     const header = (
         <React.Fragment>
             {
-                heading !== null ?
+                heading !== null && !onSelectSource ?
                     <div className={styles['title-row']}>
                         <Button className={styles['back-button']} aria-label={t('BACK')} onClick={onBack ?? onVideos}>
                             <Icon className={styles['back-icon']} name={'chevron-back'} />
@@ -178,7 +197,7 @@ const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisod
                             className={styles['addons']}
                             options={options}
                             value={effectiveSelectedAddon}
-                            portal={true}
+                            portal={!onSelectSource}
                             onSelect={setSelectedAddon}
                         />
                     :
@@ -189,8 +208,8 @@ const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisod
         </React.Fragment>
     );
 
-    return (
-        <Panel className={styles['streams']} ariaLabel={t('STREAMS')} header={header} resetKey={effectiveSelectedAddon}>
+    const content = (
+        <>
             {
                 streams.length === 0 ?
                     <div className={styles['message']}>
@@ -223,10 +242,22 @@ const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisod
                                     downloadsEnabled={profile.features.downloads}
                                     video={video}
                                     canMarkWatched={canMarkWatched}
+                                    onSelectSource={onSelectSource}
                                 />
                                 {installAddons}
                             </div>
             }
+        </>
+    );
+
+    return onSelectSource ? (
+        <section className={styles['streams']} aria-label={t('STREAMS')}>
+            {header}
+            {content}
+        </section>
+    ) : (
+        <Panel className={styles['streams']} ariaLabel={t('STREAMS')} header={header} resetKey={effectiveSelectedAddon}>
+            {content}
         </Panel>
     );
 };

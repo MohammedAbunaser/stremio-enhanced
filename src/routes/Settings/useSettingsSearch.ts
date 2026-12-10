@@ -41,6 +41,7 @@ const toWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}%]+/u).f
 const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Profile, streamingServer: StreamingServer, spotlightPicks: number) => {
     const { t } = useTranslation();
     const platform = usePlatform();
+    const hasVideoGpuChoice = platform.shell.state.videoAdapters.length > 1;
     const discord = useDiscord();
     const { grouped: shortcutGroups } = useShortcuts();
     const { userProfiles, currentProfile, maxProfiles } = useProfiles();
@@ -53,6 +54,8 @@ const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Prof
         const traktButton = isTraktAuthenticated(profile) ? t('SETTINGS_TRAKT_DISCONNECT') : t('SETTINGS_TRAKT_AUTHENTICATE');
         const spotlightRowsLabel = spotlightPicks > 1 ? t('SETTINGS_SPOTLIGHT_SHOW_ROWS') : t('SETTINGS_SPOTLIGHT_SHOW_ROW');
         const row = (page: string, rowId: string, label: string, keys = '', button = ''): Candidate => ({ terms: [`${label} ${keys} ${button}`], label, page, row: rowId });
+        const playerRow = (id: string, key: string, label: string, aliases = '') =>
+            row(PAGES.PLAYER, id, t(key, { defaultValue: label }), `${label} ${aliases}`);
         const premium = profile.hasPremium === true;
         const canManageAddons = currentProfile?.canManageAddons === true;
         const accountAdmin = currentProfile?.isMaster !== false;
@@ -77,6 +80,37 @@ const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Prof
                 ...(profile.features.streamPresets ? [row(PAGES.CONTENT, 'streamPresets', t('SETTINGS_FILTER_STREAMS'), 'presets tags')] : []),
             ],
             [PAGES.PLAYER]: [
+                playerRow('nuvioSubtitlesFilter', 'NUVIO_ENGLISH_ARABIC_SUBTITLES', 'English & Arabic subtitles only', 'captions language filter'),
+                playerRow('nuvioAutoSyncSubtitles', 'NUVIO_AUTO_SYNC_SUBTITLES', 'Auto-sync subtitles', 'autosync captions timing'),
+                playerRow('nuvioSuppressSubtitlesPopup', 'NUVIO_HIDE_SUBTITLES_LOADED_POPUP', 'Hide "Subtitles loaded" popup', 'toast notification'),
+                playerRow('nuvioOverrideEmbeddedAssStyle', 'NUVIO_OVERRIDE_EMBEDDED_ASS', 'Use custom style for embedded & ASS subtitles', 'override SSA font styling'),
+                playerRow('subFont', 'NUVIO_SUBTITLE_FONT', 'Subtitle font', 'import add English Arabic typeface captions'),
+                playerRow('subOutlineStrength', 'NUVIO_OUTLINE_STRENGTH', 'Outline strength', 'subtitle outline thickness stroke'),
+                playerRow('subShadow', 'NUVIO_DROP_SHADOW', 'Drop shadow', 'subtitle'),
+                playerRow('subShadowOffset', 'NUVIO_SHADOW_DISTANCE', 'Shadow distance', 'subtitle offset'),
+                playerRow('subShadowBlur', 'NUVIO_SHADOW_BLUR', 'Shadow blur', 'subtitle'),
+                playerRow('subShadowColor', 'NUVIO_SHADOW_COLOR', 'Shadow color', 'subtitle'),
+                playerRow('nuvioPreferOriginalAudio', 'NUVIO_PREFER_ORIGINAL_AUDIO', 'Prefer original audio', 'dub original language'),
+                playerRow('nuvioNextEpisodePreload', 'NUVIO_NEXT_EPISODE_PRELOAD', 'Next-episode preload & countdown', 'binge autoplay'),
+                playerRow('nuvioSkipEnabled', 'NUVIO_ENABLE_SKIP_SEGMENTS', 'Enable skip segments', 'intro outro recap opening ending'),
+                playerRow('nuvioSkipIntro', 'NUVIO_SKIP_INTRO', 'Skip intro', 'opening'),
+                playerRow('nuvioSkipRecap', 'NUVIO_SKIP_RECAP', 'Skip recap'),
+                playerRow('nuvioSkipOutro', 'NUVIO_SKIP_OUTRO', 'Skip outro', 'ending credits'),
+                playerRow('nuvioSkipPostCredits', 'NUVIO_SKIP_POST_CREDITS', 'Skip to post-credits'),
+                playerRow('nuvioBufferEnabled', 'NUVIO_BUFFER_ENABLED', 'Custom RAM cache', 'buffer MPV'),
+                playerRow('nuvioBufferPreset', 'NUVIO_BUFFER_PRESET', 'Cache preset', 'RAM buffer'),
+                playerRow('nuvioBufferStart', 'NUVIO_BUFFER_START', 'Start / rebuffer wait', 'buffer'),
+                playerRow('nuvioBufferMin', 'NUVIO_BUFFER_MIN', 'Min forward buffer', 'minimum cache'),
+                playerRow('nuvioBufferMax', 'NUVIO_BUFFER_MAX', 'Max forward buffer', 'maximum cache'),
+                playerRow('nuvioBufferBack', 'NUVIO_BUFFER_BACK', 'Backward buffer (rewind)', 'cache'),
+                playerRow('nuvioBufferRam', 'NUVIO_BUFFER_RAM', 'Max RAM limit', 'maximum memory cache'),
+                playerRow('nuvioPlayerAccentColor', 'NUVIO_PLAYER_ACCENT_COLOR', 'Player accent color', 'hex colour'),
+                playerRow('nuvioSeekbarGradientColor', 'NUVIO_SEEKBAR_GRADIENT_COLOR', 'Seekbar gradient end color', 'timeline progress bar accent colour'),
+                playerRow('nuvioAnimeFillerBadges', 'NUVIO_ANIME_FILLER_BADGES', 'Anime filler badges', 'canon mixed'),
+                playerRow('nuvioContentAdvisory', 'NUVIO_CONTENT_ADVISORY', 'Content advisory overlay', 'warnings rating censorship'),
+                playerRow('nuvioLowEffects', 'NUVIO_LOW_EFFECTS', 'Reduce player effects', 'animations blur performance'),
+                playerRow('nuvioHoldSpaceSpeed', 'NUVIO_HOLD_SPACE_SPEED', 'Hold Space playback speed', 'spacebar fast forward boost keyboard 1.5x 2x'),
+                playerRow('nuvioPlayPauseHud', 'NUVIO_PLAY_PAUSE_HUD', 'Show play and pause indicator', 'center HUD animation playback overlay'),
                 row(PAGES.PLAYER, 'subLang', t('SETTINGS_SUBTITLES_LANGUAGE'), 'captions'),
                 row(PAGES.PLAYER, 'subSize', t('SETTINGS_SUBTITLES_SIZE'), 'captions font'),
                 row(PAGES.PLAYER, 'subPos', t('PLAYER_SUBTITLES_VERTICAL_POSITION'), 'captions offset'),
@@ -94,6 +128,20 @@ const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Prof
             ],
             [PAGES.INTEGRATIONS]: [
                 row(PAGES.INTEGRATIONS, 'trakt', t('SETTINGS_TRAKT'), 'scrobble sync', traktButton),
+                row(PAGES.INTEGRATIONS, isTraktAuthenticated(profile) ? 'trakt-library-sync' : 'trakt', 'Sync Trakt Library', 'history progress watchlist'),
+                row(PAGES.INTEGRATIONS, 'poster-ratings-badge', 'Native Glass Rating Badges on Posters', 'IMDb artwork'),
+                row(PAGES.INTEGRATIONS, 'poster-ratings-provider', 'Poster Artwork Provider (RPDB / Top Posters)', 'ratings'),
+                row(PAGES.INTEGRATIONS, 'rpdb-api-key', 'RPDB API Key', 'RatingPosterDB'),
+                row(PAGES.INTEGRATIONS, 'top-posters-api-key', 'Top Posters API Key', 'artwork'),
+                row(PAGES.INTEGRATIONS, 'mdblist-api-key', 'MDBList API Key', 'IMDb Rotten Tomatoes Metacritic Letterboxd'),
+                row(PAGES.INTEGRATIONS, 'details-ratings-strip', 'Show Nuvio Ratings on Hero & Details'),
+                row(PAGES.INTEGRATIONS, 'tmdb-api-key', 'TMDB API Key / Read Access Token', 'Movie Database advisory ratings'),
+                row(PAGES.INTEGRATIONS, 'details-comments-toggle', 'Show Comments & Reviews on Details', 'community'),
+                row(PAGES.INTEGRATIONS, 'skip-aniskip', 'AniSkip (Anime)', 'skip intro provider'),
+                row(PAGES.INTEGRATIONS, 'skip-animeskip', 'Anime-Skip', 'skip intro provider'),
+                row(PAGES.INTEGRATIONS, 'animeskip-client-id', 'Anime-Skip Client ID'),
+                row(PAGES.INTEGRATIONS, 'skip-introdb', 'IntroDB (TheIntroDB & IntroDB.app)', 'skip intro provider'),
+                row(PAGES.INTEGRATIONS, 'introdb-api-key', 'IntroDB API Key'),
                 row(PAGES.INTEGRATIONS, 'calendar', t('SETTINGS_SUBSCRIBE_CALENDAR'), 'ics ical episodes', t('SETTINGS_CALENDAR_SUBSCRIBE')),
             ],
             [PAGES.DEVICE]: [
@@ -101,6 +149,7 @@ const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Prof
                 ...(shell.active && shell.capabilities.audioPassthrough ? [row(PAGES.DEVICE, 'passthrough', t('SETTINGS_AUDIO_PASSTHROUGH'), 'audio spdif dolby dts truehd receiver')] : []),
                 ...(shell.active ? [row(PAGES.DEVICE, 'hwdec', t('SETTINGS_HWDEC'), 'gpu hwdec')] : []),
                 ...(shell.active && shell.capabilities.gpuVideoProcessing ? [row(PAGES.DEVICE, 'gpu', t('SETTINGS_GPU_VIDEO_PROCESSING'), 'rtx vsr hdr')] : []),
+                ...(hasVideoGpuChoice ? [row(PAGES.DEVICE, 'videoGpu', t('NUVIO_VIDEO_GPU', { defaultValue: 'Video GPU' }), 'gpu graphics adapter integrated igpu nvidia intel rtx decode')] : []),
                 ...(shell.active && platform.name === 'windows' ? [row(PAGES.DEVICE, 'videoMode', t('SETTINGS_VIDEO_MODE'), 'renderer')] : []),
                 ...(shell.active ? [row(PAGES.DEVICE, 'pause', t('SETTINGS_PAUSE_MINIMIZED'), 'background')] : []),
                 ...(shell.capabilities.mpvConfig ? [row(PAGES.DEVICE, 'mpvConfig', t('SETTINGS_MPV_CONFIG'), 'mpv config')] : []),
@@ -165,7 +214,7 @@ const useSettingsSearch = (query: string, groups: SettingsGroup[], profile: Prof
                 ...(byPage[page.id] ?? []).map((candidate) => ({ ...candidate, crumb })),
             ];
         }));
-    }, [t, groups, platform, discord.available, profile, streamingServer, shortcutGroups, spotlightPicks, userProfiles, currentProfile, maxProfiles]);
+    }, [t, groups, platform, discord.available, profile, streamingServer, shortcutGroups, spotlightPicks, userProfiles, currentProfile, maxProfiles, hasVideoGpuChoice]);
 
     return useMemo<SearchResult[]>(() => {
         const tokens = toWords(query);

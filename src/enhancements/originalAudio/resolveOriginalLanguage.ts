@@ -1,5 +1,7 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
+import { fetchCinemeta } from '../cinemeta.ts';
+
 export type MetaLanguageInput = {
     id?: string;
     type?: string | null;
@@ -10,7 +12,6 @@ export type MetaLanguageInput = {
 
 export const ORIG_LANG_CACHE_KEY = 'stremio_nuvio_orig_lang_cache_v1';
 export const SERIES_AUDIO_OVERRIDE_KEY = 'stremio_nuvio_series_audio_v1';
-const CINEMETA_TIMEOUT_MS = 4000;
 
 const LANGUAGE_MAP: Record<string, string> = {
     ja: 'jpn',
@@ -244,55 +245,12 @@ export const fetchOriginalLanguageFromCinemeta = async (
         return cache[normalizedId];
     }
 
-    if (typeof globalThis.fetch !== 'function') {
-        return null;
-    }
-
-    const controller = new AbortController();
-    const onOuterAbort = () => controller.abort();
-    if (signal) {
-        signal.addEventListener('abort', onOuterAbort, { once: true });
-    }
-
-    const timeoutId = globalThis.setTimeout(() => {
-        controller.abort();
-    }, CINEMETA_TIMEOUT_MS);
-
-    try {
-        const url = `https://v3-cinemeta.strem.io/meta/${encodeURIComponent(normalizedType)}/${encodeURIComponent(normalizedId)}.json`;
-        const response = await globalThis.fetch(url, {
-            method: 'GET',
-            signal: controller.signal,
-        });
-        if (!response.ok || signal?.aborted || controller.signal.aborted) {
-            return null;
-        }
-
-        const payload = (await response.json()) as {
-            meta?: { language?: unknown; country?: unknown } | null;
-        } | null;
-        if (signal?.aborted || controller.signal.aborted) {
-            return null;
-        }
-
-        const meta = payload?.meta;
-        if (!meta || typeof meta !== 'object') {
-            return null;
-        }
-
-        return resolveOriginalLanguage({
-            id: normalizedId,
-            language: typeof meta.language === 'string' ? meta.language : null,
-            country: typeof meta.country === 'string' ? meta.country : null,
-        });
-    } catch {
-        return null;
-    } finally {
-        globalThis.clearTimeout(timeoutId);
-        if (signal) {
-            signal.removeEventListener('abort', onOuterAbort);
-        }
-    }
+    const meta = await fetchCinemeta(normalizedType, normalizedId, signal);
+    return meta && !signal?.aborted ? resolveOriginalLanguage({
+        id: normalizedId,
+        language: typeof meta.language === 'string' ? meta.language : null,
+        country: typeof meta.country === 'string' ? meta.country : null,
+    }) : null;
 };
 
 export const getSeriesAudioOverride = (seriesId?: string | null): string | null => {

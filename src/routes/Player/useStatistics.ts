@@ -20,17 +20,17 @@ const getLoadingProgress = (infoHash: string | null, statistics: Statistics | nu
     return Math.min(99, peerScore + downloadedScore + speedScore);
 };
 
-const useStatistics = (player: Player, streamingServer: StreamingServer) => {
+const useStatistics = (player: Player, streamingServer: StreamingServer, enabled = true) => {
     const core = useCore();
     const stream = player.stream?.type === 'Ready' ? player.stream.content : null;
-    const infoHash = stream?.infoHash ?? null;
-    const fileIdx = stream?.fileIdx ?? null;
+    const infoHash = stream?.infoHash ?? player.selected?.stream?.infoHash ?? null;
+    const fileIdx = stream?.fileIdx ?? player.selected?.stream?.fileIdx ?? null;
 
     const statisticsValue = streamingServer.statistics?.type === 'Ready' ? streamingServer.statistics.content : null;
     const statistics = infoHash !== null && statisticsValue?.infoHash.toLowerCase() === infoHash.toLowerCase() ? statisticsValue : null;
 
     useEffect(() => {
-        if (infoHash === null) {
+        if (infoHash === null || !enabled) {
             return undefined;
         }
 
@@ -51,7 +51,7 @@ const useStatistics = (player: Player, streamingServer: StreamingServer) => {
         const interval = window.setInterval(requestStatistics, 5000);
 
         return () => window.clearInterval(interval);
-    }, [core.transport, fileIdx, infoHash]);
+    }, [core.transport, enabled, fileIdx, infoHash]);
 
     return {
         infoHash,

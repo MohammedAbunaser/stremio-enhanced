@@ -3,15 +3,20 @@
 const React = require('react');
 const Video = require('@stremio/stremio-video');
 const EventEmitter = require('eventemitter3');
+const { recordPlaybackEvent, startPlaybackTrace } = require('stremio/enhancements/playbackTrace');
 
-const events = new EventEmitter();
+const TRACED_STATE = new Set(['loaded', 'paused', 'buffering', 'time', 'duration']);
 
 const useVideo = () => {
+    const [events] = React.useState(() => new EventEmitter());
     const video = React.useRef(null);
     const containerRef = React.useRef(null);
+    const playbackRequest = React.useRef(null);
+    const pendingSubtitlesTrackTimer = React.useRef(null);
 
     const [state, setState] = React.useState({
         manifest: null,
+        loaded: null,
         stream: null,
         paused: null,
         time: null,
@@ -52,6 +57,12 @@ const useVideo = () => {
     const dispatch = React.useCallback((action, options) => {
         if (video.current && containerRef.current) {
             try {
+                if (action.type === 'command' && ['load', 'unload'].includes(action.commandName)) {
+                    recordPlaybackEvent('video:' + action.commandName, action.commandArgs?.time);
+                } else if (action.type === 'setProp' && ['time', 'selectedSubtitlesTrackId', 'selectedExtraSubtitlesTrackId'].includes(action.propName)) {
+                    recordPlaybackEvent('request:' + action.propName,
+                        action.propName === 'time' ? action.propValue : action.propValue !== null);
+                }
                 video.current.dispatch(action, {
                     ...options,
                     containerElement: containerRef.current,
@@ -63,17 +74,66 @@ const useVideo = () => {
     }, []);
 
     const load = React.useCallback((args, options) => {
-        dispatch({
-            type: 'command',
-            commandName: 'load',
-            commandArgs: args
-        }, options);
+        if (pendingSubtitlesTrackTimer.current !== null) {
+            clearTimeout(pendingSubtitlesTrackTimer.current);
+            pendingSubtitlesTrackTimer.current = null;
+        }
+        const { diskCacheSourceUrl, ...loadArgs } = args;
+        const request = { args: loadArgs, options, retried: false, recoveredAtTime: null, interruption: null };
+        playbackRequest.current = request;
+        const start = (cachedUrl, filename) => {
+            if (playbackRequest.current !== request) return;
+            if (cachedUrl) {
+                const behaviorHints = loadArgs.stream.behaviorHints;
+                const hints = filename && !behaviorHints?.filename ? { ...behaviorHints, filename } : behaviorHints;
+                request.args = { ...loadArgs, stream: { ...loadArgs.stream, url: cachedUrl, behaviorHints: hints } };
+            }
+            dispatch({ type: 'command', commandName: 'load', commandArgs: request.args }, options);
+        };
+        if (!/^https?:\/\//i.test(diskCacheSourceUrl || '') || loadArgs.stream.behaviorHints?.proxyHeaders) {
+            start(null);
+            return;
+        }
+        void fetch('http://127.0.0.1:11471/disk-media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: diskCacheSourceUrl }),
+            signal: AbortSignal.timeout(3800),
+        }).then((result) => result.ok ? result.json() : null).then(
+            (data) => start(/^http:\/\/127\.0\.0\.1:11471\/disk-media\/[0-9a-f-]{36}$/.test(data?.url || '') ? data.url : null, data?.filename),
+            () => start(null),
+        );
     }, [dispatch]);
 
     const unload = React.useCallback(() => {
+        if (pendingSubtitlesTrackTimer.current !== null) {
+            clearTimeout(pendingSubtitlesTrackTimer.current);
+            pendingSubtitlesTrackTimer.current = null;
+        }
+        playbackRequest.current = null;
         dispatch({
             type: 'command',
             commandName: 'unload',
+        });
+    }, [dispatch]);
+
+    const retryInterruptedPlayback = React.useCallback(() => {
+        const request = playbackRequest.current;
+        if (!request?.interruption) return;
+        const { time, wasPaused } = request.interruption;
+        request.interruption = null;
+        request.pauseAfterRecovery = wasPaused;
+        request.retried = true;
+        request.recoveredAtTime = time;
+        // Let ShellVideo and the streaming wrapper finish unloading first.
+        queueMicrotask(() => {
+            if (playbackRequest.current !== request) return;
+            recordPlaybackEvent('video:retry', time);
+            dispatch({
+                type: 'command',
+                commandName: 'load',
+                commandArgs: { ...request.args, time },
+            }, request.options);
         });
     }, [dispatch]);
 
@@ -106,6 +166,10 @@ const useVideo = () => {
         setProp('paused', state);
     }, [setProp]);
 
+    const setEmbeddedSubtitleStyleOverride = React.useCallback((helperUrl) => {
+        setProp('embeddedSubtitleStyleOverride', helperUrl);
+    }, [setProp]);
+
     const setVolume = React.useCallback((volume) => {
         setProp('volume', volume);
     }, [setProp]);
@@ -127,11 +191,27 @@ const useVideo = () => {
     }, [setProp]);
 
     const setSubtitlesTrack = React.useCallback((id) => {
-        setProp('selectedSubtitlesTrackId', id);
+        if (pendingSubtitlesTrackTimer.current !== null) {
+            clearTimeout(pendingSubtitlesTrackTimer.current);
+            pendingSubtitlesTrackTimer.current = null;
+        }
         setProp('selectedExtraSubtitlesTrackId', null);
+        if (id === null) {
+            setProp('selectedSubtitlesTrackId', null);
+            return;
+        }
+        // Coalesce rapid embedded subtitle switches so libmpv's demuxer is not thrashed into EOF.
+        pendingSubtitlesTrackTimer.current = setTimeout(() => {
+            pendingSubtitlesTrackTimer.current = null;
+            setProp('selectedSubtitlesTrackId', id);
+        }, 90);
     }, [setProp]);
 
     const setExtraSubtitlesTrack = React.useCallback((id) => {
+        if (pendingSubtitlesTrackTimer.current !== null) {
+            clearTimeout(pendingSubtitlesTrackTimer.current);
+            pendingSubtitlesTrackTimer.current = null;
+        }
         setProp('selectedSubtitlesTrackId', null);
         setProp('selectedExtraSubtitlesTrackId', id);
     }, [setProp]);
@@ -191,6 +271,15 @@ const useVideo = () => {
     }, [setProp]);
 
     const onError = (error) => {
+        recordPlaybackEvent('video:error', { critical: Boolean(error.critical), code: Number(error.code) });
+        const request = playbackRequest.current;
+        if (error.playbackInterrupted && request && Number.isFinite(error.resumeTime)) {
+            request.interruption = { time: Math.max(0, error.resumeTime), wasPaused: error.wasPaused };
+            if (!request.retried) {
+                retryInterruptedPlayback();
+                return;
+            }
+        }
         events.emit('error', error);
     };
 
@@ -211,7 +300,23 @@ const useVideo = () => {
     };
 
     const onPropChanged = (name, value) => {
-        setState((state) => ({
+        if (TRACED_STATE.has(name)) recordPlaybackEvent('video:' + name, value);
+        const request = playbackRequest.current;
+        if (name === 'loaded' && value === true && request?.pauseAfterRecovery) {
+            request.pauseAfterRecovery = false;
+            setPaused(true);
+        }
+        if (
+            name === 'time' &&
+            typeof value === 'number' &&
+            request?.retried &&
+            typeof request.recoveredAtTime === 'number' &&
+            value >= request.recoveredAtTime + 10000
+        ) {
+            request.retried = false;
+            request.recoveredAtTime = null;
+        }
+        setState((state) => Object.is(state[name], value) ? state : ({
             ...state,
             [name]: value
         }));
@@ -229,6 +334,7 @@ const useVideo = () => {
     };
 
     React.useEffect(() => {
+        const stopTrace = startPlaybackTrace();
         video.current = new Video();
         video.current.on('error', onError);
         video.current.on('ended', onEnded);
@@ -240,6 +346,12 @@ const useVideo = () => {
         video.current.on('extraSubtitlesTrackAdded', onExtraSubtitlesTrackAdded);
 
         return () => {
+            if (pendingSubtitlesTrackTimer.current !== null) {
+                clearTimeout(pendingSubtitlesTrackTimer.current);
+                pendingSubtitlesTrackTimer.current = null;
+            }
+            playbackRequest.current = null;
+            stopTrace();
             if (video.current) {
                 try {
                     video.current.destroy();
@@ -248,7 +360,7 @@ const useVideo = () => {
                 }
             }
         };
-    }, []);
+    }, [events]);
 
     return {
         events,
@@ -256,9 +368,11 @@ const useVideo = () => {
         state,
         load,
         unload,
+        retryInterruptedPlayback,
         addExtraSubtitlesTracks,
         addLocalSubtitles,
         setPaused,
+        setEmbeddedSubtitleStyleOverride,
         setVolume,
         setMuted,
         setTime,

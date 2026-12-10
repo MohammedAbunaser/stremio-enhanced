@@ -1,12 +1,15 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getSetting, subscribeSettings, type SkipSegmentsSettings } from '../config.ts';
-import type { Cue } from '../subtitleSync/cueAlign.ts';
+import { getSetting, subscribeSettings, type IntegrationsSettings, type SkipSegmentsSettings } from '../config.ts';
+import { buildAbsoluteEpisodeMap, resolveAbsoluteEpisode, type EpisodeRef } from '../animeFiller/absoluteEpisodes.ts';
 import {
     fetchEpisodeSkipSegments,
     getActiveSkipAction,
     mergeSkipSegments,
+    snapSegmentsToChapters,
+    type Cue,
+    type MediaChapter,
     type SkipAction,
     type SkipSegment,
 } from './segmentMatcher.ts';
@@ -28,10 +31,17 @@ export type UseSkipSegmentsArgs = {
     imdbId?: string | null;
     season?: number | null;
     episode?: number | null;
+    episodeTitle?: string | null;
+    showTitle?: string | null;
+    videos?: EpisodeRef[] | null;
+    opening?: SkipSegment | null;
     malId?: number | string | null;
     currentTimeMs?: number | null;
     durationMs?: number | null;
     introOutro?: StremioIntroOutro | null;
+    chapters?: MediaChapter[] | null;
+    streamUrl?: string | null;
+    helperUrl?: string | null;
     subtitleCues?: Cue[] | null;
     extraSubtitlesPreview?: SubtitlePreviewCue[] | null;
     onSeekMs: (targetMs: number) => void;
@@ -39,9 +49,32 @@ export type UseSkipSegmentsArgs = {
 
 export type UseSkipSegmentsResult = {
     activeAction: SkipAction | null;
+    activeSegmentKey: string | null;
     outroStartMs: number | null;
+    timelineMarkersMs: number[];
     dismissCurrent: () => void;
     skipCurrent: () => void;
+};
+
+const EMPTY_SEGMENTS: SkipSegment[] = [];
+const SKIP_REFINE_TIMEOUT_MS = 12_000;
+
+const getLocalHelperBaseUrl = (rawUrl?: string | null): string | null => {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim().replace(/\/+$/, '');
+    if (!trimmed) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (
+            (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+        ) {
+            return trimmed;
+        }
+    } catch {
+        return null;
+    }
+    return null;
 };
 
 const stremioIntroOutroToSegments = (
@@ -143,10 +176,17 @@ export const useSkipSegments = ({
     imdbId = null,
     season = null,
     episode = null,
+    episodeTitle = null,
+    showTitle = null,
+    videos = null,
+    opening = null,
     malId = null,
     currentTimeMs = null,
     durationMs = null,
     introOutro = null,
+    chapters = null,
+    streamUrl = null,
+    helperUrl = undefined,
     subtitleCues = null,
     extraSubtitlesPreview = null,
     onSeekMs,
@@ -154,36 +194,54 @@ export const useSkipSegments = ({
     const [skipConfig, setSkipConfig] = useState<SkipSegmentsSettings>(() =>
         getSetting('skipSegments')
     );
-    const [fetchedSegments, setFetchedSegments] = useState<SkipSegment[]>([]);
+    const [configuredHelperUrl, setConfiguredHelperUrl] = useState<string>(() =>
+        getSetting('autoSyncHelperUrl')
+    );
+    const [integrations, setIntegrations] = useState<IntegrationsSettings>(() =>
+        getSetting('integrations')
+    );
+    const [fetched, setFetched] = useState<{ episodeKey: string; key: string; segments: SkipSegment[] } | null>(null);
+    const [refined, setRefined] = useState<{ streamUrl: string; key: string; segments: SkipSegment[] } | null>(null);
     const [dismissedKeys, setDismissedKeys] = useState<string[]>([]);
 
     useEffect(() => {
         return subscribeSettings((nextSettings) => {
             setSkipConfig(nextSettings.skipSegments);
+            setIntegrations(nextSettings.integrations);
+            setConfiguredHelperUrl((prev) =>
+                prev === nextSettings.autoSyncHelperUrl ? prev : nextSettings.autoSyncHelperUrl
+            );
         });
     }, []);
+
+    const absoluteEpisodeMap = useMemo(() => buildAbsoluteEpisodeMap(videos), [videos]);
+    const absoluteEpisode = useMemo(
+        () => resolveAbsoluteEpisode(absoluteEpisodeMap, season, episode),
+        [absoluteEpisodeMap, season, episode]
+    );
+    const helperBaseUrl = getLocalHelperBaseUrl(helperUrl !== undefined ? helperUrl : configuredHelperUrl);
 
     const episodeKey = `${imdbId ?? ''}|${malId ?? ''}|${season ?? ''}|${episode ?? ''}`;
 
     const currentTimeSec =
         typeof currentTimeMs === 'number' && Number.isFinite(currentTimeMs)
-            ? currentTimeMs / 1000
+            ? Math.floor(currentTimeMs / 1000)
             : null;
     const durationSec =
         typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
             ? durationMs / 1000
             : null;
     const knownEpisodeLengthSec =
-        durationSec !== null && durationSec > 60 ? Math.round(durationSec) : null;
+        durationSec !== null && durationSec > 60 ? Math.round(durationSec / 2) * 2 : null;
+    const lookupKey = JSON.stringify([episodeKey, knownEpisodeLengthSec, episodeTitle]);
 
     useEffect(() => {
         setDismissedKeys([]);
-        setFetchedSegments([]);
     }, [episodeKey]);
 
     useEffect(() => {
         if (!skipConfig.enabled) {
-            setFetchedSegments([]);
+            setFetched(null);
             return;
         }
         if (!imdbId && !malId) {
@@ -203,22 +261,120 @@ export const useSkipSegments = ({
             episodeNum,
             controller.signal,
             malId,
-            knownEpisodeLengthSec
+            knownEpisodeLengthSec,
+            episodeTitle,
+            {
+                showTitle,
+                absoluteEpisode,
+                helperUrl: helperBaseUrl,
+                useAniSkip: integrations.useAniSkip,
+                useAnimeSkip: integrations.useAnimeSkip,
+                useIntroDb: integrations.useIntroDb,
+                animeSkipClientId: integrations.animeSkipClientId,
+                introDbApiKey: integrations.introDbApiKey,
+            }
         ).then((segments) => {
             if (!controller.signal.aborted) {
-                setFetchedSegments(segments);
+                setFetched({ episodeKey, key: lookupKey, segments });
             }
         });
 
         return () => {
             controller.abort();
         };
-    }, [episodeKey, imdbId, malId, season, episode, skipConfig.enabled, knownEpisodeLengthSec]);
+    }, [
+        episodeKey,
+        lookupKey,
+        imdbId,
+        malId,
+        season,
+        episode,
+        episodeTitle,
+        showTitle,
+        absoluteEpisode,
+        helperBaseUrl,
+        skipConfig.enabled,
+        integrations.useAniSkip,
+        integrations.useAnimeSkip,
+        integrations.useIntroDb,
+        integrations.animeSkipClientId,
+        integrations.introDbApiKey,
+        knownEpisodeLengthSec,
+    ]);
+
+    const fetchedSegments = fetched?.episodeKey === episodeKey ? fetched.segments : EMPTY_SEGMENTS;
+    const automaticSegments = useMemo(
+        () => snapSegmentsToChapters(fetchedSegments, chapters, durationSec),
+        [fetchedSegments, chapters, durationSec]
+    );
+
+    const refineKey = useMemo(
+        () => JSON.stringify([streamUrl, knownEpisodeLengthSec, automaticSegments]),
+        [streamUrl, knownEpisodeLengthSec, automaticSegments]
+    );
+
+    useEffect(() => {
+        if (!skipConfig.enabled || !streamUrl || knownEpisodeLengthSec === null || !helperBaseUrl || typeof globalThis.fetch !== 'function') {
+            return;
+        }
+        if (!/^https?:\/\//i.test(streamUrl)) {
+            return;
+        }
+
+        const controller = new AbortController();
+        let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
+        // Defer local ffprobe/blackdetect refinement slightly after stream start so MPV's
+        // initial demuxer buffer fill and subtitle auto-sync run without I/O contention.
+        const deferId = globalThis.setTimeout(() => {
+            if (controller.signal.aborted) return;
+            timeoutId = globalThis.setTimeout(() => controller.abort(), SKIP_REFINE_TIMEOUT_MS);
+
+            void globalThis.fetch(`${helperBaseUrl}/skip-refine`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    streamUrl,
+                    durationSec: knownEpisodeLengthSec,
+                    segments: automaticSegments,
+                }),
+                signal: controller.signal,
+            })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data: { ok?: boolean; segments?: SkipSegment[] } | null) => {
+                    if (!controller.signal.aborted && data?.ok === true && Array.isArray(data.segments)) {
+                        setRefined({ streamUrl, key: refineKey, segments: data.segments });
+                    }
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                    if (timeoutId !== null) {
+                        globalThis.clearTimeout(timeoutId);
+                        timeoutId = null;
+                    }
+                });
+        }, 6000);
+
+        return () => {
+            globalThis.clearTimeout(deferId);
+            if (timeoutId !== null) {
+                globalThis.clearTimeout(timeoutId);
+            }
+            controller.abort();
+        };
+    }, [skipConfig.enabled, streamUrl, knownEpisodeLengthSec, helperBaseUrl, refineKey, automaticSegments]);
+
+    const refinedSegments = refined?.streamUrl === streamUrl && refined.key === refineKey
+        ? refined.segments
+        : automaticSegments;
 
     const mergedSegments = useMemo(() => {
         const builtinSegments = stremioIntroOutroToSegments(introOutro, durationSec);
-        return mergeSkipSegments(fetchedSegments, builtinSegments);
-    }, [fetchedSegments, introOutro, durationSec]);
+        const segments = mergeSkipSegments(refinedSegments, builtinSegments);
+        return opening ? [opening, ...segments.filter(({ type }) => type !== 'intro')] : segments;
+    }, [refinedSegments, introOutro, durationSec, opening]);
+    const timelineMarkersMs = useMemo(() =>
+        mergedSegments.flatMap(({ start, end }) => [Math.round(start * 1000), Math.round(end * 1000)]),
+    [mergedSegments]);
 
     const normalizedCues = useMemo(() => {
         if (Array.isArray(subtitleCues) && subtitleCues.length > 0) {
@@ -278,13 +434,15 @@ export const useSkipSegments = ({
     }, [activeAction, onSeekMs]);
 
     const outroStartMs = useMemo(() => {
-        const outroSeg = fetchedSegments.find((seg) => seg.type === 'outro');
+        const outroSeg = refinedSegments.find((seg) => seg.type === 'outro');
         return outroSeg ? Math.round(outroSeg.start * 1000) : null;
-    }, [fetchedSegments]);
+    }, [refinedSegments]);
 
     return {
         activeAction,
+        activeSegmentKey,
         outroStartMs,
+        timelineMarkersMs,
         dismissCurrent,
         skipCurrent,
     };

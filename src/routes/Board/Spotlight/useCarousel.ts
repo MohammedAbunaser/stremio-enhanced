@@ -1,26 +1,20 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 const useCarousel = (ids: string[], initiallyPaused: boolean) => {
-    const [activeId, setActiveId] = useState(ids[0]);
+    const [selection, setSelection] = useState({ activeId: ids[0], previousId: undefined as string | undefined });
     const [paused, setPaused] = useState(initiallyPaused);
-    const [shown, setShown] = useState(() => new Set(ids.slice(0, 2)));
-    const index = Math.max(ids.indexOf(activeId), 0);
+    const index = Math.max(ids.indexOf(selection.activeId), 0);
     const currentId = ids[index];
     const nextId = ids[(index + 1) % ids.length];
 
-    useEffect(() => {
-        setShown((shown) => shown.has(currentId) && shown.has(nextId) ? shown : new Set(shown).add(currentId).add(nextId));
-    }, [currentId, nextId]);
+    const shown = useMemo(() => new Set([currentId, selection.previousId, nextId]), [currentId, nextId, selection.previousId]);
 
-    const go = useCallback((next: number, manual: boolean) => {
+    const go = useCallback((next: number) => {
         if (ids.length > 0) {
-            setActiveId(ids[((next % ids.length) + ids.length) % ids.length]);
-        }
-
-        if (manual) {
-            setPaused(true);
+            const activeId = ids[((next % ids.length) + ids.length) % ids.length];
+            setSelection((current) => current.activeId === activeId ? current : { activeId, previousId: current.activeId });
         }
     }, [ids]);
 

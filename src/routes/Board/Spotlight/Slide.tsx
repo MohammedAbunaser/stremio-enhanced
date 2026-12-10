@@ -13,6 +13,8 @@ import getMetaDetailsHref from 'stremio/common/getMetaDetailsHref';
 import getReleaseYear from 'stremio/common/getReleaseYear';
 import useMetaLinks from 'stremio/common/useMetaLinks';
 import CONSTANTS from 'stremio/common/CONSTANTS';
+import RatingsStrip from 'stremio/enhancements/integrations/RatingsStrip';
+import { useIntegrationsSettings } from 'stremio/enhancements/integrations/usePosterRatings';
 import styles from './Slide.less';
 
 type Props = {
@@ -24,6 +26,7 @@ type Props = {
 
 const Slide = ({ id, item, active, onToggleLibrary }: Props) => {
     const { t } = useTranslation();
+    const integrations = useIntegrationsSettings();
     const { groups, imdb } = useMetaLinks(item.links);
     const genres = groups.find(({ category }) => category === CONSTANTS.GENRES_LINK_CATEGORY)?.links.map(({ label }) => t(label)).join(', ') ?? null;
     const detailsHref = getMetaDetailsHref(item.deepLinks);
@@ -36,7 +39,7 @@ const Slide = ({ id, item, active, onToggleLibrary }: Props) => {
             <Button className={styles['title']} href={detailsHref ?? undefined} title={item.name}>
                 <Logo className={styles['logo']} logo={item.logo} name={item.name} />
             </Button>
-            <Facts className={styles['facts']} items={[item.releaseInfo || getReleaseYear(item.released), item.runtime]} imdb={imdb}>
+            <Facts className={styles['facts']} items={[item.releaseInfo || getReleaseYear(item.released), item.runtime]} imdb={integrations.showRatingsOnDetails ? null : imdb}>
                 {
                     genres !== null ?
                         <div className={styles['genres']}>{genres}</div>
@@ -44,6 +47,13 @@ const Slide = ({ id, item, active, onToggleLibrary }: Props) => {
                         null
                 }
             </Facts>
+            <RatingsStrip
+                className={styles['ratings']}
+                imdbId={item.id}
+                mediaType={item.type === 'movie' ? 'movie' : 'series'}
+                fallbackImdb={imdb?.label ?? null}
+                active={active}
+            />
             {
                 typeof item.description === 'string' && item.description.length > 0 ?
                     <p className={styles['description']}>{item.description}</p>

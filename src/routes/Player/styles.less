@@ -26,6 +26,34 @@ html:not(.active-slider-within) {
     height: 100%;
     background-color: @background-color;
 
+    &[data-low-effects] {
+        --nuvio-blur: none;
+        --nuvio-decorative-animation: none;
+
+        .layer.menu-layer {
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+        }
+    }
+
+    .filler-indicator {
+        position: absolute;
+        top: calc(4.75rem + var(--safe-area-inset-top));
+        right: calc(2.5rem + var(--safe-area-inset-right));
+        z-index: 36;
+        padding: 0.32rem 0.72rem;
+        border: 1px solid rgba(255, 115, 115, 0.55);
+        border-radius: 0.5rem;
+        background: rgba(149, 30, 38, 0.82);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+        color: #ffffff;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        pointer-events: none;
+        user-select: none;
+    }
+
     .layer {
         position: absolute;
         top: 0;
@@ -69,12 +97,14 @@ html:not(.active-slider-within) {
         &.side-drawer-button-layer {
             position: fixed;
             top: 50%;
-            right: calc(var(--safe-area-inset-right) - 4rem);
+            right: calc(0.75rem + var(--safe-area-inset-right));
+            bottom: initial;
             left: initial;
             transform: translateY(-50%);
 
             &.hidden {
                 opacity: 0;
+                visibility: hidden;
                 pointer-events: none;
             }
         }
@@ -94,11 +124,17 @@ html:not(.active-slider-within) {
             bottom: 12rem;
         }
 
-        &.menu-layer, &.intro-outro-layer, &.next-video-layer {
+        &.menu-layer, &.next-video-layer {
             top: initial;
             left: initial;
             right: calc(4rem + var(--safe-area-inset-right));
             bottom: calc(9.75rem + var(--safe-area-inset-bottom));
+        }
+
+        &.intro-outro-layer {
+            top: initial;
+            left: initial;
+            overflow: visible;
         }
 
         &.next-video-layer {
@@ -113,8 +149,8 @@ html:not(.active-slider-within) {
             background: linear-gradient(180deg, rgba(16, 16, 24, 0.82) 0%, rgba(10, 10, 16, 0.92) 100%);
             border: 1px solid rgba(255, 255, 255, 0.12);
             box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
-            backdrop-filter: blur(18px) saturate(140%);
-            -webkit-backdrop-filter: blur(18px) saturate(140%);
+            backdrop-filter: var(--nuvio-blur, blur(18px) saturate(140%));
+            -webkit-backdrop-filter: var(--nuvio-blur, blur(18px) saturate(140%));
             overflow: auto;
         }
 
@@ -131,7 +167,7 @@ html:not(.active-slider-within) {
     .player-container {
         .layer {
             &.side-drawer-button-layer {
-                right: calc(var(--safe-area-inset-right) - 2rem);
+                right: calc(0.4rem + var(--safe-area-inset-right));
             }
         }
     }

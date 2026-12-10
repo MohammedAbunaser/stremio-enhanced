@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { languages } from 'stremio/common';
 import { getSetting, subscribeSettings } from 'stremio/enhancements/config';
+import { normalizeTrackLanguage } from 'stremio/enhancements/subtitleFilter/subtitleCatalog';
 import {
     fetchOriginalLanguageFromCinemeta,
     getSeriesAudioOverride,
@@ -26,15 +27,6 @@ type Args = {
     metaItem?: MetaLanguageInput | null,
 };
 
-const normalizeLanguage = (language?: string | null) => {
-    if (!language) {
-        return undefined;
-    }
-
-    const value = language.trim();
-    return (languages.find(value) ?? languages.find(value.toLowerCase()))?.code;
-};
-
 const findTrackForLanguage = (
     tracks: AudioTrack[],
     selected: AudioTrack | undefined,
@@ -44,10 +36,10 @@ const findTrackForLanguage = (
         return undefined;
     }
 
-    return selected && normalizeLanguage(selected.lang) === languageCode ?
+    return selected && normalizeTrackLanguage(selected.lang, languages.find) === languageCode ?
         selected
         :
-        tracks.find((track) => normalizeLanguage(track.lang) === languageCode);
+        tracks.find((track) => normalizeTrackLanguage(track.lang, languages.find) === languageCode);
 };
 
 const findPreferredTrack = (
@@ -59,22 +51,26 @@ const findPreferredTrack = (
     originalLang?: string | null,
 ) => {
     const selected = tracks.find((track) => track.id === selectedId);
-    const overrideTrack = findTrackForLanguage(tracks, selected, normalizeLanguage(seriesOverride));
+    const overrideTrack = findTrackForLanguage(tracks, selected, normalizeTrackLanguage(seriesOverride, languages.find));
     if (overrideTrack) {
         return overrideTrack;
     }
 
-    const preferredLanguage = normalizeLanguage(savedTrack?.language);
+    const preferredLanguage = normalizeTrackLanguage(savedTrack?.language, languages.find);
     const saved = tracks.find((track) => track.id === savedTrack?.id);
 
-    if (saved && (!preferredLanguage || normalizeLanguage(saved.lang) === preferredLanguage)) {
+    const originalTrack = findTrackForLanguage(tracks, selected, normalizeTrackLanguage(originalLang, languages.find));
+    if (originalTrack) {
+        return originalTrack;
+    }
+
+    if (saved && (!preferredLanguage || normalizeTrackLanguage(saved.lang, languages.find) === preferredLanguage)) {
         return saved;
     }
 
     const languageOrder = [
         preferredLanguage,
-        normalizeLanguage(originalLang),
-        normalizeLanguage(globalLanguage),
+        normalizeTrackLanguage(globalLanguage, languages.find),
     ];
     for (const language of languageOrder) {
         const track = findTrackForLanguage(tracks, selected, language);
@@ -136,7 +132,7 @@ const useAudio = ({ player, video, settings, streamStateChanged, metaItem }: Arg
             return;
         }
 
-        const language = normalizeLanguage(track.lang);
+        const language = normalizeTrackLanguage(track.lang, languages.find);
         trackSelectionLocked.current = true;
         appliedTrack.current = id;
         currentVideo.setAudioTrack(id);

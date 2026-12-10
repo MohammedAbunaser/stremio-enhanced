@@ -61,9 +61,10 @@ const share = (prev, next) => {
     return results.get(next);
 };
 
-const useModelState = ({ action, ...args }) => {
+const useModelState = ({ action, activeOnly = false, ...args }) => {
     const core = useCore();
     const routeActive = useRouteActive();
+    const managesModel = !activeOnly || routeActive;
     const [model, timeout, map, deps] = React.useMemo(() => {
         return [args.model, args.timeout, args.map, args.deps];
     }, []);
@@ -77,15 +78,16 @@ const useModelState = ({ action, ...args }) => {
         }
     );
     React.useEffect(() => {
-        if (action) {
+        if (action && managesModel) {
             core.transport.dispatch(action, model);
         }
-    }, [action]);
+    }, [action, managesModel]);
     React.useEffect(() => {
+        if (!managesModel) return;
         return () => {
             core.transport.dispatch({ action: 'Unload' }, model);
         };
-    }, []);
+    }, [managesModel]);
     React.useEffect(() => {
         let active = true;
         let request = 0;

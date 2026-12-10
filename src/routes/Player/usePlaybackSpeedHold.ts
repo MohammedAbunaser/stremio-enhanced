@@ -11,7 +11,7 @@ type Hold = {
     active: boolean,
 };
 
-const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: number | null, setPlaybackSpeed: (speed: number) => void) => {
+const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: number | null, setPlaybackSpeed: (speed: number) => void, holdSpaceSpeed: number) => {
     const speedRef = useLiveRef(playbackSpeed);
     const holdRef = useRef<Hold | null>(null);
     const suppressClickRef = useRef(false);
@@ -43,11 +43,12 @@ const usePlaybackSpeedHold = (enabled: boolean, stream: unknown, playbackSpeed: 
         hold.timer = setTimeout(() => {
             hold.timer = null;
             hold.active = true;
-            setPlaybackSpeed(2);
-            setHoldingSpeed(2);
+            const boost = source === 'keyboard' ? holdSpaceSpeed : 2;
+            setPlaybackSpeed(boost);
+            setHoldingSpeed(boost);
         }, 400);
         holdRef.current = hold;
-    }, [enabled, setPlaybackSpeed, speedRef]);
+    }, [enabled, holdSpaceSpeed, setPlaybackSpeed, speedRef]);
 
     const isActive = useCallback(() => holdRef.current !== null, []);
     const consumeClick = useCallback(() => {

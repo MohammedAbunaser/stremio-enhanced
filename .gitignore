@@ -4,3 +4,9 @@
 /npm-debug.log
 .DS_Store
 .prettierignore
+.venv-subsync/
+.env
+.env.*
+*.bak
+logs/
+Launch-Stremio-Nuvio.cmd

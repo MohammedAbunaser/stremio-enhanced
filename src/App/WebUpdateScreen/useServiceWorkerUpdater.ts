@@ -86,6 +86,19 @@ const useServiceWorkerUpdater = () => {
 
     useEffect(() => {
         const serviceWorkerDisabled = process.env.SERVICE_WORKER_DISABLED as string | boolean | undefined;
+        const isLocalhost = typeof window !== 'undefined' &&
+            (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+        if (isLocalhost && 'serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations()
+                .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+                .catch(() => undefined);
+            if (typeof caches !== 'undefined') {
+                caches.keys()
+                    .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+                    .catch(() => undefined);
+            }
+            return;
+        }
         if (
             process.env.NODE_ENV !== 'production' ||
             serviceWorkerDisabled === 'true' ||

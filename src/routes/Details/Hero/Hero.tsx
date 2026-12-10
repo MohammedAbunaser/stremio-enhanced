@@ -12,6 +12,8 @@ import Still from './Still';
 import Facts from 'stremio/components/MetaPreview/Facts';
 import Description from './Description';
 import Links from 'stremio/components/Links';
+import RatingsStrip from 'stremio/enhancements/integrations/RatingsStrip';
+import { useIntegrationsSettings } from 'stremio/enhancements/integrations/usePosterRatings';
 import styles from './Hero.less';
 
 type Props = {
@@ -26,6 +28,7 @@ type Props = {
 const Hero = ({ className, metaItem, video, libraryItem, compact = false, children }: Props) => {
     const { t, i18n } = useTranslation();
     const profile = useProfile();
+    const integrations = useIntegrationsSettings();
     const { groups, imdb } = useMetaLinks(metaItem.links);
     const released = parseDate(metaItem.released);
     const minutesLeft = video !== null ? getMinutesLeft(libraryItem, video.id) : null;
@@ -49,7 +52,12 @@ const Hero = ({ className, metaItem, video, libraryItem, compact = false, childr
                                 metaItem.releaseInfo || (released !== null ? String(released.getFullYear()) : null),
                                 metaItem.runtime,
                             ]}
-                            imdb={imdb}
+                            imdb={integrations.showRatingsOnDetails ? null : imdb}
+                        />
+                        <RatingsStrip
+                            imdbId={metaItem.id}
+                            mediaType={metaItem.type === 'movie' ? 'movie' : 'series'}
+                            fallbackImdb={imdb?.label ?? null}
                         />
                         <Description className={classNames(styles['description'], { [styles['expanded']]: collapsible && expanded })} text={metaItem.description} />
                         {

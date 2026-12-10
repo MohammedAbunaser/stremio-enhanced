@@ -7,6 +7,8 @@
 }
 
 @padding: 1rem;
+@drawer-radius: 1.75rem;
+@drawer-gap: 1.25rem;
 
 .side-drawer {
     z-index: 1;
@@ -19,10 +21,12 @@
     padding-top: calc(@padding + var(--safe-area-inset-top));
     padding-right: max(@padding, var(--safe-area-inset-right));
     padding-bottom: max(@padding, var(--safe-area-inset-bottom));
-    border-top-left-radius: @panel-radius;
-    border-bottom-left-radius: @panel-radius;
-    background-color: @panel-background;
-    backdrop-filter: blur(8px) saturate(1.2);
+    border: 1px solid rgba(255, 255, 255, 0.17);
+    border-radius: @drawer-radius 0 0 @drawer-radius;
+    background: linear-gradient(150deg, rgba(37, 45, 64, 0.65), rgba(14, 18, 30, 0.83));
+    backdrop-filter: var(--nuvio-blur, blur(24px) saturate(125%));
+    -webkit-backdrop-filter: var(--nuvio-blur, blur(24px) saturate(125%));
+    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.38);
     color: var(--foreground-color-primary);
     transition: transform 0.3s ease-in-out;
 
@@ -30,28 +34,26 @@
         position: absolute;
         top: calc(1.3rem + var(--safe-area-inset-top));
         right: 1.3rem;
-        padding: 0.5rem;
-        background-color: transparent;
+        display: grid;
+        place-items: center;
+        width: 2.5rem;
+        height: 2.5rem;
+        background-color: rgba(255, 255, 255, 0.08);
         cursor: pointer;
         z-index: 2;
-        border-radius: var(--border-radius);
-        transition: 0.3s all ease-in-out;
+        border-radius: 0.8rem;
+        transition: background-color 180ms ease;
         -webkit-tap-highlight-color: transparent;
 
         .icon {
             color: var(--foreground-color-primary);
-            width: 2rem;
-            height: 2rem;
-            opacity: 0.6;
-            transition: 0.3s opacity ease-in-out;
+            width: 1.4rem;
+            height: 1.4rem;
         }
 
-        &:hover {
-            background-color: var(--surface-background-color);
-
-            .icon {
-                opacity: 1;
-            }
+        &:hover,
+        &:focus-visible {
+            background-color: rgba(255, 255, 255, 0.16);
         }
     }
 
@@ -95,12 +97,12 @@
 
 @media @desktop {
     .side-drawer {
-        height: calc(var(--dynamic-viewport-height) - @panel-gap * 2);
-        margin: @panel-gap @panel-gap @panel-gap 0;
-        border-radius: @panel-radius;
+        height: calc(var(--dynamic-viewport-height) - @drawer-gap * 2);
+        margin: @drawer-gap @drawer-gap @drawer-gap 0;
+        border-radius: @drawer-radius;
 
         &:global(.slide-left-enter):not(:global(.slide-left-active)), &:global(.slide-left-exit) {
-            transform: translateX(calc(100% + @panel-gap));
+            transform: translateX(calc(100% + @drawer-gap));
         }
     }
 }
@@ -108,6 +110,7 @@
 @media @phone-portrait {
     .side-drawer {
         width: var(--dynamic-viewport-width);
+        border-radius: 0;
     }
 }
 
@@ -116,7 +119,6 @@
         width: calc(var(--dynamic-viewport-width) / 2);
         height: var(--dynamic-viewport-height);
         margin: 0;
-        border-radius: @panel-radius 0 0 @panel-radius;
 
         .info {
             max-height: calc(var(--dynamic-viewport-height) * 0.4);

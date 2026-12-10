@@ -17,6 +17,9 @@ const { default: ShortcutsModal } = require('./ShortcutsModal');
 const { default: GamepadModal } = require('./GamepadModal');
 const { default: ProfileSessionGate } = require('./ProfileSessionGate');
 const { default: useInterfaceScale } = require('./useInterfaceScale');
+const { changeInterfaceLanguage } = require('stremio/common/loadTranslation');
+const { preloadCommonRoutes } = require('stremio/router/loadRoutes');
+const { getTraktAccessToken, syncTraktLibrary } = require('stremio/enhancements/traktSync/traktLibrarySync');
 const styles = require('./styles');
 
 const ProtectedRoutes = withCoreSuspender(Routes);
@@ -96,10 +99,17 @@ const App = () => {
             }
         };
         services.chromecast.on('stateChanged', onChromecastStateChange);
-        services.chromecast.start();
+        const startCastTimer = window.setTimeout(() => {
+            services.chromecast.start();
+        }, 1500);
+        const preloadTimer = window.setTimeout(() => {
+            preloadCommonRoutes();
+        }, 1200);
 
         window.services = services;
         return () => {
+            window.clearTimeout(startCastTimer);
+            window.clearTimeout(preloadTimer);
             services.chromecast.stop();
             services.chromecast.off('stateChanged', onChromecastStateChange);
         };
@@ -107,7 +117,7 @@ const App = () => {
 
     React.useEffect(() => {
         if (typeof profile.settings?.interfaceLanguage === 'string') {
-            i18n.changeLanguage(profile.settings.interfaceLanguage);
+            void changeInterfaceLanguage(i18n, profile.settings.interfaceLanguage);
         }
 
         if (typeof profile.settings?.interfaceTheme === 'string') {
@@ -125,8 +135,20 @@ const App = () => {
         }
     }, [profile.settings, i18n, shell]);
 
+    const traktToken = getTraktAccessToken(profile);
+    React.useEffect(() => {
+        if (!traktToken) return;
+        const timer = window.setTimeout(() => {
+            void syncTraktLibrary({ profile, core });
+        }, 4500);
+        return () => window.clearTimeout(timer);
+    }, [traktToken, core]);
+
     React.useEffect(() => {
         const onWindowFocus = () => {
+            if (getTraktAccessToken(profile)) {
+                void syncTraktLibrary({ profile, core });
+            }
             core.transport.dispatch({
                 action: 'Ctx',
                 args: {

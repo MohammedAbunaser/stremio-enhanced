@@ -22,13 +22,12 @@ type PickerResult = { requestId: number, path: string | null, error: string | nu
 
 type Platform = ReturnType<typeof usePlatform>;
 
-const isCacheLocationSupported = ({ shell, name }: Platform, streamingServer: StreamingServer) => {
+const isCacheLocationSupported = ({ name }: Platform, streamingServer: StreamingServer) => {
     const option = streamingServer.settingsOptions?.find(({ id }) => id === 'cacheRoot');
     const localUrl = localServerUrl(streamingServer.selected?.transportUrl);
-    return ['macos', 'windows'].includes(name) && shell.capabilities.cacheDirectoryPicker === true &&
-        option?.supportsDirectory === true &&
-        localUrl !== null && localUrl === localServerUrl(shell.state.streamingServerUrl) &&
-        (option?.selections ?? []).length > 0 && streamingServer.settings?.type === 'Ready' &&
+    return ['macos', 'windows'].includes(name) && localUrl !== null &&
+        option?.selections?.some(({ val }) => typeof val === 'string') === true &&
+        streamingServer.settings?.type === 'Ready' &&
         streamingServer.cacheRootUpdate !== undefined;
 };
 
@@ -47,6 +46,10 @@ const useCacheLocation = (streamingServer: StreamingServer) => {
     const update = streamingServer.cacheRootUpdate;
     const busy = update?.type === 'Loading';
     const supported = isCacheLocationSupported(platform, streamingServer) && settings !== null;
+    const localUrl = localServerUrl(transportUrl);
+    const canChooseFolder = shell.capabilities.cacheDirectoryPicker === true &&
+        option?.supportsDirectory === true && localUrl !== null &&
+        localUrl === localServerUrl(shell.state.streamingServerUrl);
 
     useEffect(() => {
         const onSelected = ({ requestId, path, error }: PickerResult) => {
@@ -74,6 +77,7 @@ const useCacheLocation = (streamingServer: StreamingServer) => {
         if (!supported || !transportUrl || busy || choosing) return;
         setPickerError(null);
         if (value === 'choose') {
+            if (!canChooseFolder) return;
             const id = ++nextRequestId;
             request.current = { id, transportUrl };
             setChoosing(true);
@@ -91,12 +95,12 @@ const useCacheLocation = (streamingServer: StreamingServer) => {
     return {
         busy,
         error: supported && (pickerError && pickerError.transportUrl === transportUrl ? pickerError.message :
-            update?.type === 'Err' ? t('GENERIC_ERROR_MESSAGE') : null),
+            update?.type === 'Err' ? update.content.message || t('GENERIC_ERROR_MESSAGE') : null),
         select: supported ? {
             options: [
                 ...selections.filter(({ val }) => typeof val === 'string')
                     .map(({ name, val }) => ({ label: name, value: val as string })),
-                { label: `${t('SELECT')}…`, value: 'choose' },
+                ...(canChooseFolder ? [{ label: `${t('SELECT')}…`, value: 'choose' }] : []),
             ],
             value: settings.cacheRoot,
             title: settings.cacheRoot,

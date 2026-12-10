@@ -9,6 +9,7 @@ const { default: StreamingServerUrlModal } = require('./StreamingServerUrlModal'
 const DEFAULT_STREAMING_SERVER_URLS = new Set([
     new URL(CONSTANTS.DEFAULT_STREAMING_SERVER_URL).href,
     new URL('http://localhost:11470').href,
+    new URL('http://127.0.0.1:11472').href,
 ]);
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 

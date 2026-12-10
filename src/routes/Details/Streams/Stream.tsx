@@ -27,6 +27,7 @@ type Props = {
     canMarkWatched?: boolean,
     card?: boolean,
     onPlay?: (stream: Stream) => void,
+    onSelectSource?: (path: string) => void,
 };
 
 type LabelProps = React.ComponentProps<typeof Button> & {
@@ -43,7 +44,7 @@ const COPY_MESSAGES: Record<CopyKind, { success: string, error: string }> = {
 
 const renderThumbnailFallback = () => <Icon className={styles['thumbnail-fallback']} name={'ic_broken_link'} />;
 
-const Stream = ({ className, stream, playerType, downloadsEnabled, streamingServer, addonName, videoId, videoReleased, canMarkWatched, card, onPlay }: Props) => {
+const Stream = ({ className, stream, playerType, downloadsEnabled, streamingServer, addonName, videoId, videoReleased, canMarkWatched, card, onPlay, onSelectSource }: Props) => {
     const { t } = useTranslation();
     const toast = useToast();
     const core = useCore();
@@ -62,16 +63,25 @@ const Stream = ({ className, stream, playerType, downloadsEnabled, streamingServ
         ]);
     }, [externalPlayer?.download, streamingServer.baseUrl, streamingServer.remoteUrl, streamingServer.selected?.transportUrl]);
 
+    const playSource = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+        play();
+        const path = href?.replace(/^#/, '');
+        if (onSelectSource && path?.startsWith('/player/')) {
+            event.preventDefault();
+            onSelectSource(path);
+        }
+    }, [play, href, onSelectSource]);
+
     const onClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
         if (!(event.nativeEvent as Event & { togglePopupPrevented?: boolean }).togglePopupPrevented) {
-            play();
+            playSource(event);
         }
-    }, [play]);
+    }, [playSource]);
 
-    const onMenuPlay = useCallback(() => {
+    const onMenuPlay = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
         closeMenu();
-        play();
-    }, [closeMenu, play]);
+        playSource(event);
+    }, [closeMenu, playSource]);
 
     const onCopy = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
         event.preventDefault();
@@ -220,7 +230,7 @@ const Stream = ({ className, stream, playerType, downloadsEnabled, streamingServ
             {...labelProps}
             className={className}
             open={open}
-            portal={true}
+            portal={!onSelectSource}
             onCloseRequest={closeMenu}
             renderLabel={renderLabel}
             renderMenu={renderMenu}

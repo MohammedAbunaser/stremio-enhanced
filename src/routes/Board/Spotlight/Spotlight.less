@@ -81,10 +81,15 @@
         bottom: @pager-bottom;
         z-index: 4;
     }
+
+    &.quiet .art .backdrop, &.quiet .art .backdrop .image {
+        transition: none;
+        transform: none;
+    }
 }
 
 @media (hover: hover) {
-    .spotlight:hover {
+    .spotlight .pager:hover {
         --spotlight-play-state: paused;
     }
 }

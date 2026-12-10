@@ -1,10 +1,11 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
 import React, { useMemo, forwardRef, memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import classNames from 'classnames';
 import Icon from '@stremio/stremio-icons/react';
 import { CONSTANTS } from 'stremio/common';
-import { MetaPreview } from 'stremio/components';
+import { Button, MetaPreview } from 'stremio/components';
 import Episodes from './Episodes';
 import Schedule from './Schedule';
 import styles from './SideDrawer.less';
@@ -19,6 +20,7 @@ type Props = {
 };
 
 const SideDrawer = memo(forwardRef<HTMLDivElement, Props>(({ seriesInfo, className, closeSideDrawer, selected, isEpg, metaItem }: Props, ref) => {
+    const { t } = useTranslation();
     const links = useMemo(() => {
         return seriesInfo !== null ?
             metaItem.links.filter(({ category }) => category === CONSTANTS.SHARE_LINK_CATEGORY)
@@ -32,9 +34,9 @@ const SideDrawer = memo(forwardRef<HTMLDivElement, Props>(({ seriesInfo, classNa
 
     return (
         <div ref={ref} className={classNames(styles['side-drawer'], className)} onMouseDown={onMouseDown}>
-            <div className={styles['close-button']} onClick={closeSideDrawer}>
+            <Button className={styles['close-button']} role="button" title={t('BUTTON_CLOSE')} aria-label={t('BUTTON_CLOSE')} onClick={closeSideDrawer}>
                 <Icon className={styles['icon']} name={'chevron-forward'} />
-            </div>
+            </Button>
             {
                 isEpg ?
                     <Schedule metaItem={metaItem} />

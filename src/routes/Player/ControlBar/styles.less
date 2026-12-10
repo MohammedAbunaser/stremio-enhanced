@@ -14,49 +14,54 @@
     -webkit-backdrop-filter: none;
     box-shadow: none;
     overflow: visible;
+    pointer-events: none;
 
     .meta-container {
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: 0.2rem;
-        max-width: min(48rem, 100%);
-        margin-bottom: 0.75rem;
+        gap: 0.3rem;
+        max-width: min(56rem, 85%);
+        margin-bottom: 1.85rem;
         pointer-events: none;
 
         .meta-title {
             max-width: 100%;
-            font-size: 1.35rem;
+            font-size: clamp(1.5rem, 1.85vw, 1.85rem);
             font-weight: 700;
-            line-height: 1.22;
+            line-height: 1.18;
+            letter-spacing: -0.02em;
             color: #ffffff;
-            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+            text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
             white-space: nowrap;
+            overflow: hidden;
             text-overflow: ellipsis;
         }
 
         .meta-subtitle {
             max-width: 100%;
-            font-size: 0.88rem;
+            font-size: clamp(0.98rem, 1.05vw, 1.1rem);
             font-weight: 500;
-            line-height: 1.25;
-            color: rgba(255, 255, 255, 0.78);
-            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+            line-height: 1.3;
+            color: rgba(255, 255, 255, 0.86);
+            text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
             white-space: nowrap;
+            overflow: hidden;
             text-overflow: ellipsis;
         }
 
         .meta-year {
-            font-size: 0.78rem;
+            font-size: clamp(0.86rem, 0.9vw, 0.94rem);
             font-weight: 500;
-            line-height: 1.2;
-            color: rgba(255, 255, 255, 0.55);
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+            line-height: 1.25;
+            color: rgba(255, 255, 255, 0.68);
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
             font-variant-numeric: tabular-nums;
         }
     }
 
     .seek-bar {
+        pointer-events: auto;
         height: 2rem;
         margin-bottom: 0.35rem;
         overflow: visible;
@@ -68,6 +73,14 @@
         align-items: center;
         gap: 0.2rem;
         overflow: visible;
+
+        .control-bar-button,
+        .volume-slider,
+        .time-button,
+        .go-live,
+        .control-bar-buttons-menu-button {
+            pointer-events: auto;
+        }
 
         .control-bar-button {
             flex: none;
@@ -292,10 +305,20 @@
         border-radius: 0;
 
         .meta-container {
-            margin-bottom: 0.5rem;
+            gap: 0.22rem;
+            max-width: 100%;
+            margin-bottom: 1.1rem;
 
             .meta-title {
-                font-size: 1.15rem;
+                font-size: 1.3rem;
+            }
+
+            .meta-subtitle {
+                font-size: 0.92rem;
+            }
+
+            .meta-year {
+                font-size: 0.82rem;
             }
         }
 
@@ -319,6 +342,7 @@
             }
 
             .control-bar-buttons-menu-container {
+                pointer-events: auto;
                 position: absolute;
                 right: 0rem;
                 bottom: 4rem;
@@ -328,8 +352,8 @@
                 max-width: calc(var(--dynamic-viewport-width) - 2rem);
                 border-radius: 1rem;
                 background: linear-gradient(180deg, rgba(16, 16, 24, 0.88) 0%, rgba(10, 10, 16, 0.94) 100%);
-                backdrop-filter: blur(20px) saturate(140%);
-                -webkit-backdrop-filter: blur(20px) saturate(140%);
+                backdrop-filter: var(--nuvio-blur, blur(20px) saturate(140%));
+                -webkit-backdrop-filter: var(--nuvio-blur, blur(20px) saturate(140%));
                 border: 1px solid rgba(255, 255, 255, 0.12);
                 box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
                 overflow-x: auto;

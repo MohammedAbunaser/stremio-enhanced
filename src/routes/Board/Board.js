@@ -30,7 +30,57 @@ const Board = () => {
         items: (Array.isArray(liveTvContinueWatching.items) ? liveTvContinueWatching.items : [])
             .map((item) => ({ ...item, posterShape: 'landscape' })),
     }), [liveTvContinueWatching.items]);
-    const spotlightItems = board.spotlight?.type === 'Ready' ? board.spotlight.content : [];
+    const sessionSeedRef = React.useRef(Math.floor(Math.random() * 1_000_000));
+    const rawSpotlight = board.spotlight?.type === 'Ready' ? board.spotlight.content : [];
+    const spotlightItems = React.useMemo(() => {
+        const poolById = new Map();
+        const addIfEligible = (item) => {
+            if (!item || !item.id || poolById.has(item.id)) return;
+            if (typeof item.background !== 'string' || !item.background.trim()) return;
+            poolById.set(item.id, item);
+        };
+
+        // Gather diverse candidates across all loaded Board catalogs (movies, series, anime, etc.)
+        const catalogPools = [];
+        for (const catalog of board.catalogs) {
+            if (catalog?.content?.type === 'Ready' && Array.isArray(catalog.content.content)) {
+                const eligible = catalog.content.content.filter(
+                    (item) => item && item.id && typeof item.background === 'string' && item.background.trim().length > 0
+                );
+                if (eligible.length > 0) {
+                    catalogPools.push(eligible);
+                }
+            }
+        }
+
+        // Round-robin pick from each catalog so movies, series, and anime are evenly represented
+        const maxPerRound = 4;
+        for (let round = 0; round < maxPerRound && poolById.size < 20; round++) {
+            for (const list of catalogPools) {
+                if (list[round]) {
+                    addIfEligible(list[round]);
+                }
+            }
+        }
+        for (const item of rawSpotlight) {
+            addIfEligible(item);
+        }
+
+        const candidates = Array.from(poolById.values());
+        if (candidates.length <= 1) return candidates;
+
+        // Deterministic session shuffle (stable while on Home, fresh each visit)
+        let seed = sessionSeedRef.current;
+        const nextRand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 0x100000000;
+        };
+        for (let i = candidates.length - 1; i > 0; i--) {
+            const j = Math.floor(nextRand() * (i + 1));
+            [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+        }
+        return candidates.slice(0, 8);
+    }, [rawSpotlight, board.catalogs]);
     const spotlightVisible = spotlightItems.length > 0 || board.spotlight?.type === 'Loading';
     const boardCatalogsOffset =
         (spotlightVisible ? 1 : 0) +
@@ -62,6 +112,7 @@ const Board = () => {
                                 className={styles['board-spotlight']}
                                 items={spotlightItems}
                                 sentinelRef={spotlightSentinelRef}
+                                offscreen={scrolledPastSpotlight}
                             />
                             :
                             spotlightVisible ?

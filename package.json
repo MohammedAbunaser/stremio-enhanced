@@ -12,6 +12,7 @@
         "build": "webpack --mode production",
         "test": "jest",
         "test:enhancements": "node --test tests/enhancements/*.test.ts",
+        "test:playback-helper": "node --test tests/playbackHelper.integration.mjs",
         "lint": "eslint src --max-warnings 333",
         "scan-translations": "pnpx jest ./tests/i18nScan.test.js"
     },

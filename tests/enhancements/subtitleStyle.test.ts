@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_SETTINGS, STORAGE_KEY, type SubtitleStyleSettings } from '../../src/enhancements/config.ts';
 import {
     applyCustomSubtitleStyle,
+    areSubtitleStylesEqual,
+    buildNativeMpvSubtitleProps,
     buildSubtitleCssVars,
+    buildSubtitlePreviewStyle,
+    isDefaultSubtitleStyle,
 } from '../../src/enhancements/subtitleStyle/applyCustomSubtitleStyle.ts';
+import { useNativeSubtitleStyle } from '../../src/enhancements/subtitleStyle/useNativeSubtitleStyle.ts';
 
 function createMemoryStorage() {
     const store = new Map<string, string>();
@@ -58,6 +65,32 @@ describe('enhancements/subtitleStyle', () => {
         }
     });
 
+    it('offers the style toggle for addon and local ASS tracks in the browser', () => {
+        const Track = () => {
+            const { canOverrideStyle, useOwnStyle } = useNativeSubtitleStyle({
+                platformShell: { active: false, send: () => {} },
+                videoState: {
+                    stream: {},
+                    loaded: true,
+                    selectedSubtitlesTrackId: null,
+                    subtitlesTracks: [],
+                    selectedExtraSubtitlesTrackId: 'LOCAL_0',
+                    extraSubtitlesTracks: [{ id: 'LOCAL_0', ass: true }],
+                    extraSubtitlesSize: 100,
+                    extraSubtitlesOffset: 5,
+                },
+                setEmbeddedSubtitleStyleOverride: () => {},
+                settings: { subtitlesSize: 100 },
+            });
+            return createElement('span', null, canOverrideStyle
+                ? (useOwnStyle ? 'Restore track style' : 'Use my subtitle style')
+                : 'Unavailable');
+        };
+        assert.match(renderToStaticMarkup(createElement(Track)), /Use my subtitle style/);
+        memoryStorage.setItem(STORAGE_KEY, JSON.stringify({ overrideEmbeddedAssStyle: true }));
+        assert.match(renderToStaticMarkup(createElement(Track)), /Restore track style/);
+    });
+
     it('buildSubtitleCssVars produces expected font, shadow, and outline variables when enabled vs disabled', () => {
         const enabledStyle: SubtitleStyleSettings = {
             fontFamily: 'Cairo, sans-serif',
@@ -73,6 +106,7 @@ describe('enhancements/subtitleStyle', () => {
 
         assert.deepEqual(buildSubtitleCssVars(enabledStyle), {
             '--nuvio-sub-font': 'Cairo, sans-serif',
+            '--nuvio-sub-font-ar': 'Cairo, sans-serif',
             '--nuvio-sub-color': '#FFFF00',
             '--nuvio-sub-bg': 'rgba(0, 0, 0, 0.5)',
             '--nuvio-sub-shadow': '0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9)',
@@ -81,12 +115,14 @@ describe('enhancements/subtitleStyle', () => {
 
         const disabledStyle: SubtitleStyleSettings = {
             ...enabledStyle,
+            arabicFontFamily: 'Tahoma, sans-serif',
             shadowEnabled: false,
             outlineEnabled: false,
         };
 
         assert.deepEqual(buildSubtitleCssVars(disabledStyle), {
             '--nuvio-sub-font': 'Cairo, sans-serif',
+            '--nuvio-sub-font-ar': 'Tahoma, sans-serif',
             '--nuvio-sub-color': '#FFFF00',
             '--nuvio-sub-bg': 'rgba(0, 0, 0, 0.5)',
             '--nuvio-sub-shadow': 'none',
@@ -186,6 +222,7 @@ describe('enhancements/subtitleStyle', () => {
         assert.deepEqual(recordedSize, [130]);
         assert.deepEqual(setProperties, {
             '--nuvio-sub-font': 'Inter, sans-serif',
+            '--nuvio-sub-font-ar': 'Inter, sans-serif',
             '--nuvio-sub-color': '#00FF00',
             '--nuvio-sub-bg': 'rgba(0, 0, 0, 0.2)',
             '--nuvio-sub-shadow': 'none',
@@ -266,5 +303,102 @@ describe('enhancements/subtitleStyle', () => {
         });
 
         assert.deepEqual(calls, ['textColor']);
+    });
+
+    it('isDefaultSubtitleStyle and areSubtitleStylesEqual detect diffs across all 13 fields including newer ones', () => {
+        assert.equal(isDefaultSubtitleStyle({ ...DEFAULT_SETTINGS.subtitleStyle }), true);
+        assert.equal(isDefaultSubtitleStyle({ ...DEFAULT_SETTINGS.subtitleStyle, arabicFontFamily: 'Tahoma' }), false);
+        assert.equal(isDefaultSubtitleStyle({ ...DEFAULT_SETTINGS.subtitleStyle, shadowBlur: 10 }), false);
+        assert.equal(isDefaultSubtitleStyle({ ...DEFAULT_SETTINGS.subtitleStyle, shadowOffset: 4 }), false);
+        assert.equal(isDefaultSubtitleStyle({ ...DEFAULT_SETTINGS.subtitleStyle, shadowColor: '#111111' }), false);
+
+        assert.equal(
+            areSubtitleStylesEqual(
+                { ...DEFAULT_SETTINGS.subtitleStyle, shadowColor: '#AABBCC' },
+                { ...DEFAULT_SETTINGS.subtitleStyle, shadowColor: '#aabbcc' }
+            ),
+            true
+        );
+        assert.equal(
+            areSubtitleStylesEqual(
+                { ...DEFAULT_SETTINGS.subtitleStyle, shadowBlur: 4 },
+                { ...DEFAULT_SETTINGS.subtitleStyle, shadowBlur: 8 }
+            ),
+            false
+        );
+    });
+
+    it('buildNativeMpvSubtitleProps strips imported font prefixes and emits MPV style properties', () => {
+        const props = buildNativeMpvSubtitleProps(
+            {
+                ...DEFAULT_SETTINGS.subtitleStyle,
+                fontFamily: 'StremioImported-123, "Segoe UI", sans-serif',
+                arabicFontFamily: 'Tahoma, sans-serif',
+                shadowEnabled: true,
+                shadowOffset: 3,
+                shadowColor: '#222222',
+                outlineEnabled: true,
+                outlineWidth: 4,
+            },
+            { language: 'eng', ownStyleSize: 125 }
+        );
+
+        assert.deepEqual(props, [
+            ['sub-font', 'Segoe UI'],
+            ['sub-shadow-offset', 3],
+            ['sub-shadow-color', '#FF222222'],
+            ['sub-border-size', 4],
+            ['sub-border-style', 'outline-and-shadow'],
+            ['sub-back-color', '#FF222222'],
+            ['sub-ass-override', 'force'],
+            ['sub-scale', 1.25],
+            ['sub-color', '#FFFFFFFF'],
+            ['sub-border-color', '#FF000000'],
+            ['sub-pos', 100],
+            ['sub-use-margins', 'no'],
+        ]);
+
+        const arabicProps = buildNativeMpvSubtitleProps(
+            {
+                ...DEFAULT_SETTINGS.subtitleStyle,
+                arabicFontFamily: 'IBM Plex Sans Arabic, sans-serif',
+                shadowEnabled: false,
+                outlineEnabled: false,
+            },
+            { language: 'ara' }
+        );
+        assert.deepEqual(arabicProps, [
+            ['sub-font', 'IBM Plex Sans Arabic'],
+            ['sub-shadow-offset', 0],
+            ['sub-shadow-color', '#D9000000'],
+            ['sub-border-size', 0],
+            ['sub-border-style', 'outline-and-shadow'],
+            ['sub-back-color', '#00000000'],
+        ]);
+    });
+
+    it('buildSubtitlePreviewStyle returns clean preview CSS properties and Arabic font', () => {
+        const preview = buildSubtitlePreviewStyle(
+            {
+                ...DEFAULT_SETTINGS.subtitleStyle,
+                fontFamily: 'Inter, sans-serif',
+                arabicFontFamily: 'Cairo, sans-serif',
+                outlineEnabled: true,
+                outlineWidth: 2,
+                outlineColor: '#000000',
+            },
+            {
+                subtitlesSize: 125,
+                subtitlesOutlineColor: '#000000',
+                subtitlesTextColor: '#FFFFFF',
+                subtitlesBackgroundColor: '#00000000',
+                subtitlesBold: true,
+            }
+        );
+
+        assert.equal(preview.arabicFontFamily, 'Cairo, sans-serif');
+        assert.equal(preview.lineStyle.fontFamily, 'Inter, sans-serif');
+        assert.equal(preview.lineStyle.fontWeight, 'bold');
+        assert.equal(preview.lineStyle.WebkitTextStroke, '2px #000000');
     });
 });

@@ -1,67 +1,42 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-export const ADVISORY_CACHE_STORAGE_KEY = 'stremio_nuvio_advisory_cache_v1';
+import { fetchCinemeta } from '../cinemeta.ts';
+import { getSettings } from '../config.ts';
+import {
+    cleanAdvisoryItems,
+    cleanAdvisoryTags,
+    hasAllAgesRating,
+    keywordAdvisories,
+    officialRating,
+} from './advisoryTags.mjs';
+
+export const ADVISORY_CACHE_STORAGE_KEY = 'stremio_nuvio_advisory_cache_v11';
 const ADVISORY_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const ADVISORY_SECONDARY_TTL_MS = 24 * 60 * 60 * 1000;
+const ADVISORY_SHORT_TTL_MS = 10 * 60 * 1000;
 const MAX_ADVISORY_CACHE_ENTRIES = 500;
-const CINEMETA_TIMEOUT_MS = 4000;
-const MAX_DESCRIPTORS = 4;
+
+export type AdvisorySeverity = 'severe' | 'moderate' | 'mild';
+
+export type ContentAdvisoryItem = {
+    category: string;
+    label: string;
+    severity: AdvisorySeverity;
+};
 
 export type ContentAdvisoryData = {
-    rating: string;
+    rating: string | null;
     descriptors: string[];
+    items?: ContentAdvisoryItem[];
 };
 
 type AdvisoryCacheEntry = {
     timestamp: number;
     data: ContentAdvisoryData | null;
+    expires?: number;
 };
 
 type AdvisoryCacheMap = Record<string, AdvisoryCacheEntry>;
-
-type RatingTier = 'mature' | 'teen' | 'pg' | 'general';
-
-const INVALID_RATINGS = new Set([
-    '',
-    'N/A',
-    'NA',
-    'NONE',
-    'UNKNOWN',
-    'NULL',
-    'UNDEFINED',
-    'NOT RATED',
-    'UNRATED',
-    'NR',
-    'TBD',
-    '0',
-    '0+',
-]);
-
-const DESCRIPTOR_SYNONYMS: Record<string, string> = {
-    profanity: 'strong language',
-    'coarse language': 'strong language',
-    language: 'strong language',
-    'sex & nudity': 'nudity',
-    'sex and nudity': 'nudity',
-    sexual: 'sexual content',
-    'alcohol, drugs & smoking': 'substance use',
-    'drugs & alcohol': 'substance use',
-    drugs: 'substance use',
-    'drug use': 'substance use',
-    'frightening & intense scenes': 'suspense',
-    'frightening scenes': 'horror',
-    'violence & gore': 'violence',
-    blood: 'gore',
-};
-
-const NOISY_DESCRIPTORS = new Set([
-    'none',
-    'n/a',
-    'na',
-    'unknown',
-    'parental guidance',
-    'general',
-    'other',
-]);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -75,336 +50,48 @@ const getStorage = (): Storage | null => {
     }
 };
 
-const cleanDescriptor = (raw: unknown): string | null => {
-    if (typeof raw !== 'string') {
-        return null;
-    }
+export const formatRatingLabel = (raw: unknown): string | null => officialRating(raw).rating;
 
-    let text = raw
-        .trim()
-        .toLowerCase()
-        .replace(/^(?:rated\s+for|for)\s+/i, '')
-        .replace(/[.;:!?]+$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-    if (!text || text.length > 32 || NOISY_DESCRIPTORS.has(text)) {
-        return null;
-    }
-
-    if (/https?:\/\/|<[^>]+>|^\d+$/.test(text)) {
-        return null;
-    }
-
-    if (text.split(' ').length > 4) {
-        return null;
-    }
-
-    if (Object.prototype.hasOwnProperty.call(DESCRIPTOR_SYNONYMS, text)) {
-        text = DESCRIPTOR_SYNONYMS[text];
-    }
-
-    return text;
-};
-
-const sanitizeDescriptors = (items: unknown): string[] => {
-    if (!Array.isArray(items)) {
-        return [];
-    }
-
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const item of items) {
-        const cleaned = cleanDescriptor(item);
-        if (cleaned && !seen.has(cleaned)) {
-            seen.add(cleaned);
-            result.push(cleaned);
-            if (result.length >= MAX_DESCRIPTORS) {
-                break;
-            }
-        }
-    }
-    return result;
-};
-
-export const formatRatingLabel = (raw: unknown): string | null => {
-    if (typeof raw === 'number') {
-        if (Number.isInteger(raw) && raw >= 6 && raw <= 21) {
-            return `${raw}+`;
-        }
-        return null;
-    }
-
-    if (typeof raw !== 'string') {
-        return null;
-    }
-
-    let cleaned = raw
-        .trim()
-        .replace(/^rated\s+/i, '')
-        .replace(/^[a-z]{2}:\s*/i, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-    if (!cleaned || /^\d+\.\d+$/.test(cleaned) || cleaned.length > 16) {
-        return null;
-    }
-
-    const upper = cleaned.toUpperCase();
-    if (INVALID_RATINGS.has(upper)) {
-        return null;
-    }
-
-    if (/^TV[\s-]?Y7[\s-]?FV$/.test(upper)) return 'TV-Y7-FV';
-    if (/^TV[\s-]?Y7$/.test(upper)) return 'TV-Y7';
-    if (/^TV[\s-]?Y$/.test(upper)) return 'TV-Y';
-    if (/^TV[\s-]?G$/.test(upper)) return 'TV-G';
-    if (/^TV[\s-]?PG$/.test(upper)) return 'TV-PG';
-    if (/^TV[\s-]?14$/.test(upper)) return 'TV-14';
-    if (/^TV[\s-]?MA$/.test(upper)) return 'TV-MA';
-    if (/^PG[\s-]?13$/.test(upper)) return 'PG-13';
-    if (/^NC[\s-]?17$/.test(upper)) return 'NC-17';
-    if (/^MA[\s-]?15\+?$/.test(upper)) return 'MA15+';
-
-    if (/^\d{1,2}$/.test(upper)) {
-        const age = Number.parseInt(upper, 10);
-        if (age >= 6 && age <= 21) {
-            return `${age}+`;
-        }
-        return null;
-    }
-
-    cleaned = upper.replace(/\s+/g, '-');
-    return INVALID_RATINGS.has(cleaned) ? null : cleaned;
-};
-
-const getRatingTier = (rating: string): RatingTier => {
-    const upper = rating.toUpperCase();
-    if (
-        upper === 'TV-MA' ||
-        upper === 'R' ||
-        upper === 'NC-17' ||
-        upper === 'X' ||
-        upper === '18+' ||
-        upper === '17+'
-    ) {
-        return 'mature';
-    }
-    if (
-        upper === 'TV-14' ||
-        upper === 'PG-13' ||
-        upper === 'MA15+' ||
-        upper === 'M' ||
-        upper === '16+' ||
-        upper === '15+' ||
-        upper === '14+' ||
-        upper === '13+'
-    ) {
-        return 'teen';
-    }
-    if (
-        upper === 'PG' ||
-        upper === 'TV-PG' ||
-        upper === '12+' ||
-        upper === '12A' ||
-        upper === '10+'
-    ) {
-        return 'pg';
-    }
-    return 'general';
-};
-
-const extractRatingFromMeta = (meta: Record<string, unknown>): string | null => {
-    const directCandidates: unknown[] = [
-        meta.certification,
-        meta.ageRating,
-        meta.contentRating,
-        meta.mpaaRating,
-        meta.rated,
-        meta.Rated,
-        meta.parentalRating,
-        meta.age_rating,
+const readOfficialMetadata = (meta: Record<string, unknown>) => {
+    const guide = isPlainObject(meta.parentalGuide) ? meta.parentalGuide : null;
+    const tvRatings = isPlainObject(meta.content_ratings) ? meta.content_ratings.results : null;
+    const filmRatings = isPlainObject(meta.release_dates) ? meta.release_dates.results : null;
+    const tv = Array.isArray(tvRatings) ? tvRatings.find((item) => item?.iso_3166_1 === 'US') : null;
+    const film = Array.isArray(filmRatings) ? filmRatings.find((item) => item?.iso_3166_1 === 'US') : null;
+    const releases = Array.isArray(film?.release_dates) ? film.release_dates : [];
+    const entries = [
+        tv,
+        ...releases,
+        ...[meta.certification, meta.mpaaRating, meta.rated, meta.Rated, meta.contentRating,
+            guide?.certification, guide?.rating, guide?.ageRating, meta.ageRating, meta.parentalRating,
+            meta.age_rating].map((rating) => ({ rating })),
     ];
-
-    if (isPlainObject(meta.parentalGuide)) {
-        directCandidates.push(
-            meta.parentalGuide.certification,
-            meta.parentalGuide.rating,
-            meta.parentalGuide.ageRating
-        );
-    }
-
-    for (const candidate of directCandidates) {
-        const formatted = formatRatingLabel(candidate);
-        if (formatted) {
-            return formatted;
-        }
-    }
-
-    // TMDB-style release_dates / content_ratings structures if included on meta.
-    if (isPlainObject(meta.content_ratings) && Array.isArray(meta.content_ratings.results)) {
-        const results = meta.content_ratings.results.filter(isPlainObject);
-        const usEntry = results.find((entry) => entry.iso_3166_1 === 'US');
-        for (const entry of usEntry ? [usEntry, ...results] : results) {
-            const formatted = formatRatingLabel(entry.rating);
-            if (formatted) {
-                return formatted;
-            }
-        }
-    }
-
-    if (isPlainObject(meta.release_dates) && Array.isArray(meta.release_dates.results)) {
-        const results = meta.release_dates.results.filter(isPlainObject);
-        const usEntry = results.find((entry) => entry.iso_3166_1 === 'US');
-        for (const entry of usEntry ? [usEntry, ...results] : results) {
-            if (Array.isArray(entry.release_dates)) {
-                for (const release of entry.release_dates) {
-                    if (isPlainObject(release)) {
-                        const formatted = formatRatingLabel(release.certification);
-                        if (formatted) {
-                            return formatted;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    return null;
-};
-
-const extractExplicitDescriptors = (meta: Record<string, unknown>): string[] => {
-    const sources: unknown[] = [
-        meta.contentAdvisory,
-        meta.advisories,
-        meta.descriptors,
-        meta.parentalDescriptors,
-        meta.contentDescriptors,
-        meta.warnings,
+    const certs = entries.filter(isPlainObject).map((entry) => officialRating(
+        entry.rating ?? entry.certification, [
+            entry.ratingReason, entry.rating_reason,
+            ...(Array.isArray(entry.descriptors) ? entry.descriptors : []),
+        ]
+    ));
+    const cert = certs.find((item) => item.rating);
+    const directReasons = [
+        ...[meta.ratingReason, meta.ratingReasons].flat(),
+        ...cleanAdvisoryTags(meta.contentDescriptors),
     ];
-
-    if (Array.isArray(meta.parentalGuide)) {
-        sources.push(meta.parentalGuide);
-    } else if (isPlainObject(meta.parentalGuide)) {
-        sources.push(meta.parentalGuide.descriptors, meta.parentalGuide.advisories);
-    }
-
-    const collected: string[] = [];
-    for (const source of sources) {
-        if (Array.isArray(source)) {
-            for (const item of source) {
-                if (typeof item === 'string') {
-                    collected.push(item);
-                }
-            }
-        } else if (typeof source === 'string') {
-            for (const part of source.split(/[,;]/)) {
-                collected.push(part);
-            }
-        }
-    }
-
-    return sanitizeDescriptors(collected);
-};
-
-const buildDescriptorsFromGenresAndRating = (rating: string, rawGenres: string[]): string[] => {
-    const tier = getRatingTier(rating);
-    const descriptors: string[] = [];
-    const add = (label: string) => {
-        if (!descriptors.includes(label) && descriptors.length < MAX_DESCRIPTORS) {
-            descriptors.push(label);
-        }
+    const direct = officialRating(cert?.rating, directReasons);
+    return {
+        rating: direct.rating,
+        descriptors: cleanAdvisoryTags([...(cert?.descriptors ?? []), ...direct.descriptors]),
     };
-
-    for (const genre of rawGenres) {
-        const normalized = genre.trim().toLowerCase();
-        if (!normalized) {
-            continue;
-        }
-
-        if (normalized === 'horror') {
-            add('horror');
-        } else if (normalized === 'crime' || normalized === 'war' || normalized === 'western') {
-            add('violence');
-        } else if (normalized === 'action') {
-            add('action');
-        } else if (normalized === 'thriller' || normalized === 'mystery') {
-            add('suspense');
-        } else if (normalized === 'drama') {
-            add(tier === 'mature' || tier === 'teen' ? 'mature themes' : 'thematic elements');
-        } else if (normalized === 'comedy') {
-            if (tier === 'mature') {
-                add('strong language');
-            } else if (tier === 'teen') {
-                add('crude humor');
-            } else {
-                add('comedy');
-            }
-        } else if (normalized === 'romance') {
-            add(tier === 'mature' ? 'sensuality' : 'romance');
-        } else if (normalized === 'sci-fi' || normalized === 'science fiction') {
-            add('sci-fi');
-        } else if (normalized === 'fantasy') {
-            add('fantasy');
-        } else if (normalized === 'adventure') {
-            add('adventure');
-        } else if (normalized === 'family') {
-            add('family');
-        } else if (normalized === 'documentary') {
-            add(tier === 'mature' ? 'mature themes' : 'documentary');
-        } else if (normalized === 'history' || normalized === 'biography') {
-            add(tier === 'mature' || tier === 'teen' ? 'mature themes' : 'historical themes');
-        } else if (normalized === 'music' || normalized === 'musical') {
-            add('music');
-        } else if (normalized === 'sport' || normalized === 'sports') {
-            add('sports');
-        }
-    }
-
-    if (tier === 'mature' && descriptors.length < MAX_DESCRIPTORS) {
-        if (!descriptors.includes('mature themes') && descriptors.length < 2) {
-            add('mature themes');
-        }
-        add('strong language');
-    }
-
-    if (descriptors.length === 0) {
-        if (tier === 'mature') {
-            add('mature themes');
-            add('strong language');
-        } else if (tier === 'teen') {
-            add('thematic elements');
-        } else if (tier === 'pg') {
-            add('mild themes');
-        } else if (rating === 'TV-Y7' || rating === 'TV-Y7-FV') {
-            add('fantasy action');
-        } else {
-            add('suitable for all ages');
-        }
-    }
-
-    return descriptors.slice(0, MAX_DESCRIPTORS);
 };
 
 const sanitizeAdvisoryData = (raw: unknown): ContentAdvisoryData | null => {
-    if (!isPlainObject(raw)) {
-        return null;
-    }
-
+    if (!isPlainObject(raw)) return null;
     const rating = formatRatingLabel(raw.rating);
-    if (!rating) {
-        return null;
-    }
-
-    const descriptors = sanitizeDescriptors(raw.descriptors);
-    if (descriptors.length === 0) {
-        return {
-            rating,
-            descriptors: buildDescriptorsFromGenresAndRating(rating, []),
-        };
-    }
-
-    return { rating, descriptors };
+    const allAges = hasAllAgesRating(rating);
+    const descriptors = allAges ? [] : cleanAdvisoryTags(raw.descriptors);
+    const items = allAges ? [] : (cleanAdvisoryItems(raw.items) as ContentAdvisoryItem[]);
+    if (!rating && !descriptors.length && !items.length) return null;
+    return items.length ? { rating, descriptors, items } : { rating, descriptors };
 };
 
 const readAdvisoryCache = (): AdvisoryCacheMap => {
@@ -431,14 +118,14 @@ const readAdvisoryCache = (): AdvisoryCacheMap => {
                 isPlainObject(entry) &&
                 typeof entry.timestamp === 'number' &&
                 Number.isFinite(entry.timestamp) &&
-                now - entry.timestamp < ADVISORY_CACHE_TTL_MS
+                now < Math.min(entry.timestamp + ADVISORY_CACHE_TTL_MS, typeof entry.expires === 'number' ? entry.expires : Infinity)
             ) {
                 if (entry.data === null) {
-                    valid[key] = { timestamp: entry.timestamp, data: null };
+                    valid[key] = { timestamp: entry.timestamp, data: null, expires: typeof entry.expires === 'number' ? entry.expires : undefined };
                 } else {
                     const sanitized = sanitizeAdvisoryData(entry.data);
                     if (sanitized) {
-                        valid[key] = { timestamp: entry.timestamp, data: sanitized };
+                        valid[key] = { timestamp: entry.timestamp, data: sanitized, expires: typeof entry.expires === 'number' ? entry.expires : undefined };
                     }
                 }
             }
@@ -449,7 +136,7 @@ const readAdvisoryCache = (): AdvisoryCacheMap => {
     }
 };
 
-const writeAdvisoryCacheEntry = (cacheKey: string, data: ContentAdvisoryData | null): void => {
+const writeAdvisoryCacheEntry = (cacheKey: string, data: ContentAdvisoryData | null, ttl: number): void => {
     const storage = getStorage();
     if (!storage) {
         return;
@@ -459,6 +146,7 @@ const writeAdvisoryCacheEntry = (cacheKey: string, data: ContentAdvisoryData | n
         const cache = readAdvisoryCache();
         cache[cacheKey] = {
             timestamp: Date.now(),
+            expires: Date.now() + ttl,
             data,
         };
 
@@ -484,11 +172,27 @@ const normalizeImdbId = (rawId: string): string => {
     return trimmed;
 };
 
+const getGuideId = (id: string, meta: Record<string, unknown>): string | undefined => {
+    const explicit = [id, meta.imdb_id, meta.imdbId, meta.imdb];
+    const match = explicit.find((item): item is string => typeof item === 'string' && /^tt\d{5,12}$/.test(item));
+    if (match) return match;
+    for (const link of Array.isArray(meta.links) ? meta.links : []) {
+        const imdbUrl = /^https?:\/\/(?:www\.)?imdb\.com\/title\/(tt\d{5,12})(?:\/|\?|$)/i.exec(String(link?.url ?? ''));
+        if (imdbUrl) return imdbUrl[1];
+    }
+};
+
+const extractYear = (meta: Record<string, unknown>): string | null => {
+    const match = /\b(19\d\d|20\d\d)\b/.exec(String(meta.releaseInfo ?? meta.year ?? ''));
+    return match ? match[1] : null;
+};
+
 export const fetchContentAdvisory = async (
     type: string,
     imdbId: string,
-    metaGenres?: string[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    loadedMeta?: unknown,
+    videoId?: string | null
 ): Promise<ContentAdvisoryData | null> => {
     const normalizedType = typeof type === 'string' ? type.trim() : '';
     const normalizedId = typeof imdbId === 'string' ? normalizeImdbId(imdbId) : '';
@@ -496,89 +200,99 @@ export const fetchContentAdvisory = async (
         return null;
     }
 
-    const cacheKey = `${normalizedType}|${normalizedId}`;
-    const cache = readAdvisoryCache();
-    if (Object.prototype.hasOwnProperty.call(cache, cacheKey)) {
-        return cache[cacheKey].data;
-    }
-
-    if (typeof globalThis.fetch !== 'function') {
-        return null;
-    }
-
-    const controller = new AbortController();
-    const onOuterAbort = () => controller.abort();
-    if (signal) {
-        signal.addEventListener('abort', onOuterAbort, { once: true });
-    }
-
-    const timeoutId = globalThis.setTimeout(() => {
-        controller.abort();
-    }, CINEMETA_TIMEOUT_MS);
-
-    try {
-        const url = `https://v3-cinemeta.strem.io/meta/${encodeURIComponent(normalizedType)}/${encodeURIComponent(normalizedId)}.json`;
-        const response = await globalThis.fetch(url, {
-            method: 'GET',
-            signal: controller.signal,
-        });
-
-        if (!response.ok || signal?.aborted || controller.signal.aborted) {
-            return null;
-        }
-
-        const payload: unknown = await response.json();
-        if (!isPlainObject(payload) || signal?.aborted || controller.signal.aborted) {
-            return null;
-        }
-
-        const meta = isPlainObject(payload.meta) ? payload.meta : null;
-        if (!meta) {
-            return null;
-        }
-
-        const rating = extractRatingFromMeta(meta);
-        if (!rating) {
-            writeAdvisoryCacheEntry(cacheKey, null);
-            return null;
-        }
-
-        const explicitDescriptors = extractExplicitDescriptors(meta);
-        let descriptors = explicitDescriptors;
-        if (descriptors.length === 0) {
-            const combinedGenres: string[] = [];
-            const pushGenre = (value: unknown) => {
-                if (typeof value === 'string') {
-                    const trimmed = value.trim();
-                    if (trimmed && !combinedGenres.includes(trimmed)) {
-                        combinedGenres.push(trimmed);
-                    }
-                }
-            };
-            if (Array.isArray(meta.genres)) {
-                meta.genres.forEach(pushGenre);
+    const localMeta = isPlainObject(loadedMeta) ? loadedMeta : null;
+    const local = typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname);
+    const tmdbKey = local ? getSettings().integrations.tmdbApiKey.trim() : '';
+    const cacheKey = [normalizedType, normalizedId, videoId, 'US', tmdbKey && 'tmdb'].filter(Boolean).join('|');
+    const cached = readAdvisoryCache()[cacheKey]?.data;
+    if (cached) return cached;
+    const meta = localMeta ?? await fetchCinemeta(normalizedType, normalizedId, signal);
+    if (signal?.aborted) return null;
+    const metadata = meta ?? {};
+    const episode = Array.isArray(metadata.videos) && videoId ? metadata.videos.find((v) => v?.id === videoId) : null;
+    const seriesOfficial = readOfficialMetadata(metadata);
+    const episodeOfficial = episode ? readOfficialMetadata(episode) : null;
+    let rating = episodeOfficial?.rating ?? seriesOfficial.rating;
+    let descriptors = episodeOfficial?.descriptors.length ? episodeOfficial.descriptors : seriesOfficial.descriptors;
+    let items: ContentAdvisoryItem[] = [];
+    const suppliedDescriptors = descriptors;
+    let source: string | null = descriptors.length ? 'official' : null;
+    const name = typeof metadata.name === 'string' ? metadata.name : '';
+    const year = extractYear(metadata);
+    const genres = Array.isArray(metadata.genres)
+        ? metadata.genres.filter((g): g is string => typeof g === 'string' && g.trim().length > 0).slice(0, 6)
+        : [];
+    const title = episode?.title ?? episode?.name;
+    const guideId = getGuideId(normalizedId, metadata);
+    if (local && guideId) {
+        try {
+            const query = new URLSearchParams({ imdbId: guideId, type: normalizedType });
+            if (rating) query.set('rating', rating);
+            if (episodeOfficial?.rating) query.set('episodeRating', episodeOfficial.rating);
+            if (name) query.set('title', name);
+            if (year) query.set('year', year);
+            genres.forEach((genre) => query.append('genre', genre));
+            const episodeImdbId = episode?.imdbId ?? videoId;
+            if (episodeImdbId && episodeImdbId !== guideId && /^tt\d{5,12}$/.test(episodeImdbId)) {
+                query.set('episodeImdbId', episodeImdbId);
             }
-            if (Array.isArray(metaGenres)) {
-                metaGenres.forEach(pushGenre);
+            suppliedDescriptors.forEach((descriptor) => query.append('descriptor', descriptor));
+            const headers: Record<string, string> = {};
+            if (tmdbKey) headers['X-TMDB-Key'] = tmdbKey;
+            const timeout = AbortSignal.timeout(14000);
+            const response = await fetch('/ratings/advisory?' + query, {
+                headers,
+                signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+            });
+            const data = response.ok ? await response.json() : null;
+            if (data) {
+                rating = formatRatingLabel(data.rating) ?? rating;
+                descriptors = cleanAdvisoryTags(data.descriptors);
+                items = cleanAdvisoryItems(data.items) as ContentAdvisoryItem[];
+                source = data.source;
             }
-            descriptors = buildDescriptorsFromGenresAndRating(rating, combinedGenres);
-        }
-
-        const result: ContentAdvisoryData = {
-            rating,
-            descriptors,
-        };
-
-        writeAdvisoryCacheEntry(cacheKey, result);
-        return result;
-    } catch {
-        return null;
-    } finally {
-        globalThis.clearTimeout(timeoutId);
-        if (signal) {
-            signal.removeEventListener('abort', onOuterAbort);
-        }
+        } catch { /* Use supplied official metadata if the local helper is unavailable. */ }
     }
+    const hasRichGuide = source === 'imdb' || source === 'imdb-cache' || source === 'csm';
+    if (!descriptors.length && !items.length && !hasRichGuide && !hasAllAgesRating(rating)) {
+        const keywords = metadata.keywords;
+        if (isPlainObject(keywords)) descriptors = keywordAdvisories(keywords.keywords ?? keywords.results);
+    }
+    const needsEpisodeRating = episode && !episodeOfficial?.rating && source !== 'imdb' && source !== 'imdb-cache';
+    if ((!rating || needsEpisodeRating) && name && (normalizedType === 'movie' || title)) {
+        const search = new URLSearchParams({ country: 'US', entity: episode ? 'tvEpisode' : 'movie',
+            term: episode ? name + ' ' + title : name, limit: '10' });
+        const normalize = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        try {
+            const timeout = AbortSignal.timeout(3500);
+            const res = await fetch((local ? '/ratings/search?' : 'https://itunes.apple.com/search?') + search, {
+                signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+            });
+            const data = res.ok ? await res.json() : {};
+            const match = data.results?.find((row: Record<string, unknown>) => {
+                if (!episode) return normalize(row.trackName) === normalize(name) &&
+                    String(row.releaseDate).slice(0, 4) === String(metadata.releaseInfo ?? metadata.year).slice(0, 4);
+                if (normalize(row.artistName) !== normalize(name)) return false;
+                const prefix = /^Season (\d+), Episode (\d+):\s*(.+)$/i.exec(String(row.trackName));
+                if (prefix) return Number(prefix[1]) === episode.season && Number(prefix[2]) === episode.episode &&
+                    normalize(prefix[3]) === normalize(title);
+                return normalize(row.trackName) === normalize(title) && row.trackNumber === episode.episode &&
+                    Number(/Season (\d+)/i.exec(String(row.collectionName))?.[1]) === episode.season;
+            });
+            rating = formatRatingLabel(match?.contentAdvisoryRating) ?? rating;
+        } catch { /* Ratings must never delay playback. */ }
+    }
+    if (signal?.aborted) return null;
+    const result = sanitizeAdvisoryData({ rating, descriptors, items });
+    if (result) {
+        const ttl = !local || source === 'imdb'
+            ? ADVISORY_CACHE_TTL_MS
+            : (source === 'csm' || source === 'imdb-cache' || source === 'official')
+                ? ADVISORY_SECONDARY_TTL_MS
+                : ADVISORY_SHORT_TTL_MS;
+        writeAdvisoryCacheEntry(cacheKey, result, ttl);
+    }
+    return result;
 };
 
 export default fetchContentAdvisory;

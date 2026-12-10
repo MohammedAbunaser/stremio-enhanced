@@ -1,8 +1,9 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDiscord, usePlatform } from 'stremio/common';
+import useToast from 'stremio/common/Toast/useToast';
 import { MultiselectMenu, Toggle } from 'stremio/components';
 import { Group, Row } from '../components';
 import useDeviceOptions from './useDeviceOptions';
@@ -17,6 +18,20 @@ const Device = ({ profile }: Props) => {
     const platform = usePlatform();
     const { shell } = platform;
     const discord = useDiscord();
+    const toast = useToast();
+    const { videoAdapters, videoAdapter, activeVideoAdapter } = shell.state;
+    const automaticGpu = t('NUVIO_VIDEO_GPU_AUTO', { defaultValue: 'Automatic' });
+    const gpuOptions = [{ label: automaticGpu, value: '' }, ...videoAdapters.map((name) => ({ label: name, value: name }))];
+
+    useEffect(() => {
+        const onVideoAdapterSelected = ({ error }: { error: boolean }) => {
+            if (error) {
+                toast.show({ type: 'error', title: t('NUVIO_VIDEO_GPU_SAVE_ERROR', { defaultValue: 'Could not save the video GPU preference' }), timeout: 4000 });
+            }
+        };
+        shell.on('video-adapter-selected', onVideoAdapterSelected);
+        return () => { shell.off('video-adapter-selected', onVideoAdapterSelected); };
+    }, [shell.on, shell.off, toast, t]);
 
     const {
         surroundSoundToggle,
@@ -48,6 +63,24 @@ const Device = ({ profile }: Props) => {
                         <Row rowId={'hwdec'} label={t('SETTINGS_HWDEC')}>
                             <Toggle aria-label={t('SETTINGS_HWDEC')} {...hardwareDecodingToggle} />
                         </Row>
+                }
+                {videoAdapters.length > 1 &&
+                    <Row
+                        rowId={'videoGpu'}
+                        label={t('NUVIO_VIDEO_GPU', { defaultValue: 'Video GPU' })}
+                        description={videoAdapter !== activeVideoAdapter
+                            ? t('NUVIO_VIDEO_GPU_RESTART', { defaultValue: 'Quit Stremio_Enhanced from the tray and reopen it to apply this choice.' })
+                            : t('NUVIO_VIDEO_GPU_DESC', { defaultValue: 'Choose the GPU used for rendering and hardware decoding.' })}
+                        control={'wide'}
+                    >
+                        <MultiselectMenu
+                            className={'multiselect'}
+                            portal={true}
+                            options={gpuOptions}
+                            value={videoAdapter}
+                            onSelect={(adapter: string) => shell.send('select-video-adapter', adapter)}
+                        />
+                    </Row>
                 }
                 {
                     shell.active && shell.capabilities.gpuVideoProcessing &&

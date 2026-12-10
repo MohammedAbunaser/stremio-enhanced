@@ -66,7 +66,10 @@ const getKeyboardShortcutKey = (event: KeyboardEvent) => {
 const getKeyboardShortcutKeys = (event: KeyboardEvent) => {
     const normalizedKey = normalizeKeyboardKey(event);
     const code = event.code !== 'Unidentified' ? event.code : '';
-    return code && code !== normalizedKey ? [code, normalizedKey] : [normalizedKey];
+    const physicalKey = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code ?? '');
+    const punctuation: Record<string, string> = { BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Slash: '/' };
+    const latinKey = physicalKey?.[1] ?? physicalKey?.[2] ?? punctuation[code];
+    return Array.from(new Set([code, latinKey, normalizedKey, keyFromKeyCode(event.keyCode || event.which)].filter(Boolean)));
 };
 
 export {

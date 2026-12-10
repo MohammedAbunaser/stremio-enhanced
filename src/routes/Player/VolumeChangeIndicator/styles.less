@@ -6,14 +6,15 @@
     position: absolute;
     top: 50%;
     left: 50%;
+    z-index: 46;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     transform: translate(-50%, -50%);
     background: rgba(14, 14, 22, 0.72);
-    backdrop-filter: blur(22px) saturate(145%);
-    -webkit-backdrop-filter: blur(22px) saturate(145%);
+    backdrop-filter: var(--nuvio-blur, blur(22px) saturate(145%));
+    -webkit-backdrop-filter: var(--nuvio-blur, blur(22px) saturate(145%));
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 1.25rem;
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);

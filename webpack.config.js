@@ -2,6 +2,8 @@
 
 const path = require('path');
 const os = require('os');
+const zlib = require('zlib');
+const { promisify } = require('util');
 const { execSync } = require('child_process');
 const webpack = require('webpack');
 const threadLoader = require('thread-loader');
@@ -13,6 +15,34 @@ const TerserPlugin = require('terser-webpack-plugin');
 const packageJson = require('./package.json');
 
 const COMMIT_HASH = execSync('git rev-parse HEAD').toString().trim();
+const brotli = promisify(zlib.brotliCompress);
+const gzip = promisify(zlib.gzip);
+
+const precompressAssets = {
+    apply(compiler) {
+        compiler.hooks.thisCompilation.tap('PrecompressAssets', (compilation) => {
+            compilation.hooks.processAssets.tapPromise({
+                name: 'PrecompressAssets',
+                stage: webpack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_TRANSFER,
+            }, async () => {
+                for (const { name, source } of compilation.getAssets()) {
+                    if (!/\.(js|css|wasm)$/.test(name) || source.size() < 65536) continue;
+                    const input = source.buffer();
+                    const compressed = await brotli(input, {
+                        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+                    });
+                    if (compressed.length < input.length) {
+                        compilation.emitAsset(`${name}.br`, new webpack.sources.RawSource(compressed));
+                    }
+                    const fallback = await gzip(input);
+                    if (fallback.length < input.length) {
+                        compilation.emitAsset(`${name}.gz`, new webpack.sources.RawSource(fallback));
+                    }
+                }
+            });
+        });
+    },
+};
 
 const THREAD_LOADER = {
     loader: 'thread-loader',
@@ -38,15 +68,24 @@ module.exports = (env, argv) => ({
     devtool: argv.mode === 'production' ? 'source-map' : 'eval-source-map',
     entry: {
         main: './src/index.js',
-        worker: './node_modules/@stremio/stremio-core-web/worker.js'
+        worker: './src/core/workerEntry.js'
     },
     output: {
         path: path.join(__dirname, 'build'),
         filename: `${COMMIT_HASH}/scripts/[name].js`,
+        chunkFilename: `${COMMIT_HASH}/scripts/[name].[contenthash:8].js`,
         clean: true,
     },
     module: {
         rules: [
+            {
+                test: /[\\/]withHTMLSubtitles[\\/]withHTMLSubtitles\.js$/,
+                use: path.resolve(__dirname, 'tools/videoSubtitleLoader.cjs')
+            },
+            {
+                test: /[\\/]ShellVideo[\\/]ShellVideo\.js$/,
+                use: path.resolve(__dirname, 'tools/nativePlaybackLoader.cjs')
+            },
             {
                 test: /\.js$/,
                 exclude: /node_modules/,
@@ -202,7 +241,7 @@ module.exports = (env, argv) => ({
                 test: /\.js$/,
                 extractComments: false,
                 terserOptions: {
-                    ecma: 5,
+                    ecma: 2020,
                     mangle: true,
                     warnings: false,
                     output: {
@@ -215,6 +254,11 @@ module.exports = (env, argv) => ({
         ]
     },
     plugins: [
+        new webpack.NormalModuleReplacementPlugin(/^\.\/createTorrent$/, (resource) => {
+            if (path.basename(resource.context) === 'withStreamingServer') {
+                resource.request = path.resolve(__dirname, 'src/enhancements/bingeSync/createEpisodeTorrent.js');
+            }
+        }),
         new webpack.ProgressPlugin(),
         new webpack.EnvironmentPlugin({
             SENTRY_DSN: null,
@@ -229,6 +273,7 @@ module.exports = (env, argv) => ({
         }),
         argv.mode === 'production' &&
             new WorkboxPlugin.GenerateSW({
+                exclude: [/\.map$/, /^manifest.*\.js$/, /\.(br|gz)$/, /i18n-/],
                 maximumFileSizeToCacheInBytes: 20000000,
                 clientsClaim: true,
                 skipWaiting: false,
@@ -248,6 +293,7 @@ module.exports = (env, argv) => ({
                     },
                 }],
             }),
+        argv.mode === 'production' && precompressAssets,
         new CopyWebpackPlugin({
             patterns: [
                 { from: 'assets/favicons', to: 'favicons' },
@@ -263,9 +309,11 @@ module.exports = (env, argv) => ({
         new HtmlWebPackPlugin({
             template: './src/index.html',
             inject: false,
-            scriptLoading: 'blocking',
+            excludeChunks: ['worker'],
+            scriptLoading: 'defer',
             faviconsPath: 'favicons',
             imagesPath: 'images',
+            commitHash: COMMIT_HASH,
         }),
     ].filter(Boolean)
 });
