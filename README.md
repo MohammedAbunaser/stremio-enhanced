@@ -56,13 +56,29 @@
 
 ## 🚀 Getting Started
 
-### Prerequisites
+### ⚡ 1-Click Windows Desktop App Install (Recommended)
+Runs natively inside the **Stremio 5 Desktop App** (MPV, hardware decoding, custom RAM cache, Video GPU picker, HTTP disk cache, custom icon & Start Menu/Desktop shortcuts).
+
+1. Make sure official **[Stremio 5 Desktop](https://www.stremio.com/downloads)** is installed.
+2. Open PowerShell and run:
+   ```powershell
+   irm https://raw.githubusercontent.com/MohammedAbunaser/stremio-enhanced/enhanced-edition/install.ps1 | iex
+   ```
+   *(Or download **`Stremio-Enhanced-Windows.zip`** from the [Releases](https://github.com/MohammedAbunaser/stremio-enhanced/releases/latest) page, extract it, and double-click **`Install-Stremio-Enhanced.cmd`**.)*
+
+That's it! **Stremio Enhanced** will be installed with its own Desktop & Start Menu shortcuts and launch automatically. To configure Trakt, TMDB, MDBList, Anime-Skip, IntroDB, or poster ratings, open **Settings → Integrations** inside the app.
+
+---
+
+### 🛠️ Build From Source (Windows / macOS / Linux)
+
+#### Prerequisites
 - [Node.js](https://nodejs.org) 22+
 - [pnpm](https://pnpm.io/installation) 10+ (or `npm`)
 - [Stremio Desktop](https://www.stremio.com/downloads) or [Stremio Service](https://www.stremio.com/downloads) running locally for torrent/stream playback
 - *(Optional)* `ffmpeg` / `ffprobe` on your `PATH` for automatic subtitle syncing & skip-segment refinement
 
-### Install & Run
+#### Install & Run
 ```bash
 git clone -b enhanced-edition https://github.com/MohammedAbunaser/stremio-enhanced.git
 cd stremio-enhanced
@@ -71,8 +87,7 @@ pnpm run build
 node tools/serve-build.mjs
 ```
 
-Open **`http://localhost:8080`** in your browser.  
-To configure Trakt, TMDB, MDBList, Anime-Skip, IntroDB, or poster ratings, open **Settings → Integrations** inside the app.
+Open **`http://localhost:8080`** in your browser.
 
 ### Useful Commands
 | Command | Description |
