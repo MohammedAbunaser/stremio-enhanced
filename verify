@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/native"
+source env.sh
+cargo test --locked --offline
+node --test tests/media.test.mjs
+BUILD=release ./tests/headless python3 tests/profile.py
+[[ -s .dev/media/multi.mkv ]] || ./tests/fixture.sh
+export TEST_BUILD=build-native TEST_SHELL=cef SIGNED=1
+LABEL=signed ./tests/run release
+LABEL=expiry EXPIRE=1 ./tests/run release
+LABEL=space CONTROLS=space HOLD_RATE=1.75 CLOSE_KEY=q ./tests/run release
+LABEL=space-pairs CONTROLS=space PAIRED_REPEAT=1 HOLD_RATE=2.5 BASE_RATE=1.25 CLOSE_KEY=w ./tests/run release
+LABEL=close-loading CONTROLS=loading PROVIDER_DELAY=4 CLOSE_KEY=q ./tests/run release
+LABEL=close-idle CONTROLS=idle CLOSE_KEY=w ./tests/run release

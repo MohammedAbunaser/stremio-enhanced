@@ -1,0 +1,67 @@
+// Copyright (C) 2017-2026 Smart code 203358507
+
+.ratings-strip {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.05rem;
+    margin-top: 0.65rem;
+    overflow: visible;
+    animation: ratings-strip-in 200ms ease-out forwards;
+
+    .item {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.36rem;
+        overflow: visible;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
+
+        .brand-icon {
+            flex: none;
+            display: block;
+            height: 1.08rem;
+            width: auto;
+            filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+            overflow: visible;
+        }
+
+        .value {
+            flex: none;
+            font-size: 0.96rem;
+            font-weight: 700;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.01em;
+            overflow: visible;
+        }
+
+        &.tone-imdb .value { color: #f5c518; }
+        &.tone-tmdb .value { color: #38bdf8; }
+        &.tone-trakt .value { color: #ff4d5a; }
+        &.tone-letterboxd .value { color: #00e054; }
+        &.tone-rt-fresh .value { color: #ff5a36; }
+        &.tone-rt-rotten .value { color: #ff6b35; }
+        &.tone-audience .value { color: #ff9f43; }
+        &.tone-metacritic .value { color: #66cc33; }
+        &.tone-mal .value { color: #6ea0ff; }
+    }
+}
+
+@keyframes ratings-strip-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ratings-strip {
+        animation: none;
+    }
+}

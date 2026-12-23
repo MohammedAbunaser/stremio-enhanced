@@ -1,0 +1,75 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$(realpath "$0")")"
+
+# A second CEF instance collides with the active profile lock instead of
+# raising the existing window (and Omarchy parks minimized windows on a
+# hidden workspace).
+if [[ $# == 0 && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
+   client=$(hyprctl clients -j | jq -er 'first(.[] | select(.class == "stremio-enhanced-cef") | "\(.address)\t\(.workspace.name)")') &&
+   IFS=$'\t' read -r address ws_name <<<"$client" &&
+   [[ $address =~ ^0x[0-9a-fA-F]+$ ]]; then
+  if [[ $ws_name == "special:minimized" ]]; then
+    if workspace=$(hyprctl activeworkspace -j | jq -er '.id') &&
+       [[ $workspace =~ ^[0-9]+$ ]]; then
+      hyprctl dispatch "hl.dsp.window.move({ workspace = \"$workspace\", follow = true, window = \"address:$address\" })" >/dev/null || true
+    fi
+  fi
+  if hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null; then
+    exit 0
+  fi
+fi
+
+# Clean up an orphaned CEF instance left behind by a previous Hyprland session
+# (Chromium's systemd scope survives session restarts and holds SingletonLock for 20s).
+cef_dir="${XDG_CONFIG_HOME:-$HOME/.config}/Stremio Enhanced/native-cef"
+if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && -L "$cef_dir/SingletonLock" ]]; then
+  lock_target=$(readlink "$cef_dir/SingletonLock" || true)
+  lock_pid=${lock_target##*-}
+  if [[ $lock_pid =~ ^[0-9]+$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
+    old_sig=$(awk -v RS='\0' -F= '$1=="HYPRLAND_INSTANCE_SIGNATURE"{print $2; exit}' "/proc/$lock_pid/environ" 2>/dev/null || true)
+    if [[ -n $old_sig && $old_sig != "$HYPRLAND_INSTANCE_SIGNATURE" ]]; then
+      kill "$lock_pid" 2>/dev/null || true
+      for _ in {1..10}; do
+        kill -0 "$lock_pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      kill -9 "$lock_pid" 2>/dev/null || true
+      systemctl --user stop "app-org.chromium.Chromium-${lock_pid}.scope" 2>/dev/null || true
+      rm -f "$cef_dir/SingletonLock" "$cef_dir/SingletonSocket" "$cef_dir/SingletonCookie"
+    fi
+  fi
+fi
+
+# Match the user's in-app Settings → Playback → Video GPU choice (or explicit
+# --gpu= flag) so switching between TigerLake and RTX 3050 Ti in Settings works
+# even when undocked, while keeping the RTX 3050 Ti asleep (0 W) on Intel.
+_gpu_mode=""
+for _arg in "$@"; do
+  case "$_arg" in
+    --gpu=nvidia) _gpu_mode="nvidia" ;;
+    --gpu=intel) _gpu_mode="intel" ;;
+  esac
+done
+
+if [[ -z $_gpu_mode ]]; then
+  _pref_file="${XDG_CONFIG_HOME:-$HOME/.config}/Stremio Enhanced/video-gpu.txt"
+  _saved_gpu="$(tr '[:upper:]' '[:lower:]' < "$_pref_file" 2>/dev/null || true)"
+  case "$_saved_gpu" in
+    *nvidia*|*geforce*|*rtx*) _gpu_mode="nvidia" ;;
+    *) _gpu_mode="intel" ;;
+  esac
+fi
+
+if [[ $_gpu_mode == "nvidia" ]]; then
+  unset __EGL_VENDOR_LIBRARY_FILENAMES __GLX_VENDOR_LIBRARY_NAME VK_DRIVER_FILES VK_ICD_FILENAMES CUDA_VISIBLE_DEVICES LIBVA_DRIVER_NAME
+else
+  export __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+  export __GLX_VENDOR_LIBRARY_NAME="mesa"
+  export VK_DRIVER_FILES="/usr/share/vulkan/icd.d/intel_icd.json"
+  export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/intel_icd.json"
+  export CUDA_VISIBLE_DEVICES=""
+  export LIBVA_DRIVER_NAME="iHD"
+fi
+
+exec "$PWD/native/target/release/stremio-enhanced-cef" "$@"

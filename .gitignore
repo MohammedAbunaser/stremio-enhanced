@@ -1,0 +1,17 @@
+# Build outputs & local toolchains
+/build/
+/build-linux/
+/build-native/
+/native/target/
+/native/.dev/
+/web/build/
+/web/node_modules/
+/web/package/
+/.venv-subsync/
+
+# Logs & backups
+verify.log
+*.bak
+*.before-*.mjs
+*.log
+.DS_Store

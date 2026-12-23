@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+label="${LABEL:-trial}"
+log=".dev/$label.log"
+exitcode=0
+./tests/headless python3 tests/bench.py "$@" >"$log" 2>&1 || exitcode=$?
+grep -P '^(event [0-9]+ (?!input)|Test display|first frame|timing ms|visible|range|hold changes|unmapped ms|exit ms|[0-9]+ requests|[A-Za-z]+Error:)' "$log" | cut -c1-149
+exit "$exitcode"

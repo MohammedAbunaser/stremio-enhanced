@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Stremio Enhanced
+Exec=/path/to/stremio-enhanced/launch
+Icon=/path/to/stremio-enhanced/stremio_enhanced.png
+Terminal=false
+Categories=AudioVideo;Video;
+Actions=nvidia;intel;
+X-Desktop-File-Install-Version=0.29
+StartupWMClass=stremio-enhanced-cef
+
+[Desktop Action nvidia]
+Name=Launch with NVIDIA GPU
+Exec=/path/to/stremio-enhanced/launch --gpu=nvidia
+
+[Desktop Action intel]
+Name=Launch with Intel iGPU
+Exec=/path/to/stremio-enhanced/launch --gpu=intel

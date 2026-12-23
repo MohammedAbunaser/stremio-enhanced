@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export SE_TEST_HOME=$(mktemp -d "$PWD/.dev/run.XXXXXXXX")
+chmod 700 "$SE_TEST_HOME"
+unset SWAYSOCK DISPLAY WAYLAND_DISPLAY I3SOCK
+export XDG_RUNTIME_DIR="$SE_TEST_HOME"
+export XDG_CONFIG_HOME="$SE_TEST_HOME/config"
+export XDG_CACHE_HOME="$SE_TEST_HOME/cache"
+export XDG_DATA_HOME="$SE_TEST_HOME/data"
+export XDG_STATE_HOME="$SE_TEST_HOME/state"
+export GDK_BACKEND=wayland
+export XDG_CURRENT_DESKTOP=sway
+export XDG_SESSION_TYPE=wayland
+export NO_AT_BRIDGE=1
+printf 'output * mode 1280x720\nxwayland disable\ndefault_border none\nfocus_follows_mouse no\ninput type:keyboard repeat_rate 40\ninput type:keyboard repeat_delay 250\n' > "$SE_TEST_HOME/sway.conf"
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER="${SE_TEST_RENDERER:-pixman}" setsid sway --unsupported-gpu -c "$SE_TEST_HOME/sway.conf" >"$SE_TEST_HOME/sway.log" 2>&1 &
+wm=$!
+trap 'kill "$wm" 2>/dev/null || true; wait "$wm" || true' EXIT
+for _ in {1..100}; do
+  for path in "$SE_TEST_HOME"/wayland-?; do
+    if [ -S "$path" ]; then export WAYLAND_DISPLAY="${path##*/}"; break 2; fi
+  done
+  sleep 0.05
+done
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then tail "$SE_TEST_HOME/sway.log"; exit 1; fi
+echo "Test display in $SE_TEST_HOME"
+dbus-run-session -- "$@"

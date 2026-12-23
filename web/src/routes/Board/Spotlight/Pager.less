@@ -1,0 +1,149 @@
+// Copyright (C) 2017-2026 Smart code 203358507
+
+@import (reference) './variables.less';
+
+@fill-duration: 10s;
+
+.pager {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.4rem;
+    border-radius: 999px;
+    background: rgba(14, 14, 20, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: var(--enhanced-blur, blur(14px) saturate(135%));
+    -webkit-backdrop-filter: var(--enhanced-blur, blur(14px) saturate(135%));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    overflow: visible;
+
+    .control {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 50%;
+        background-color: transparent;
+        color: rgba(255, 255, 255, 0.78);
+        transition: color 0.15s @ease, background-color 0.15s @ease, transform 0.15s @ease;
+
+        .icon {
+            flex: none;
+            width: 0.95rem;
+            height: 0.95rem;
+        }
+
+        &:hover, &:focus-visible {
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.14);
+        }
+
+        &:active {
+            transform: scale(0.92);
+        }
+    }
+
+    .segments {
+        display: flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0 0.35rem;
+
+        .segment {
+            flex: none;
+            display: flex;
+            align-items: center;
+            width: 1.35rem;
+            height: 2rem;
+            transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+
+            .bar {
+                position: relative;
+                flex: 1;
+                height: 0.24rem;
+                border-radius: 999px;
+                overflow: hidden;
+                background-color: rgba(255, 255, 255, 0.22);
+                transition: background-color 0.18s @ease;
+
+                .fill {
+                    position: absolute;
+                    inset: 0;
+                    border-radius: inherit;
+                    background-color: #ffffff;
+                    transform-origin: left center;
+                    transform: scaleX(0);
+                    will-change: transform;
+                }
+            }
+
+            &.past .bar {
+                background-color: rgba(255, 255, 255, 0.42);
+            }
+
+            &.on {
+                width: 3.25rem;
+
+                .bar {
+                    background-color: rgba(255, 255, 255, 0.24);
+                    box-shadow: 0 0 10px rgba(255, 255, 255, 0.22);
+                }
+
+                .fill {
+                    animation: fill @fill-duration linear forwards;
+                    animation-play-state: var(--spotlight-play-state, running);
+                }
+            }
+
+            &:hover .bar {
+                background-color: rgba(255, 255, 255, 0.45);
+            }
+
+            &:focus {
+                outline-style: none;
+
+                .bar {
+                    outline: var(--focus-outline-size) solid var(--foreground-color-primary);
+                    outline-offset: 0.25rem;
+                }
+            }
+        }
+    }
+}
+
+.pager.stopped .segments .segment.on .fill {
+    animation: none;
+    transform: scaleX(1);
+}
+
+@keyframes fill {
+    from {
+        transform: scaleX(0);
+    }
+
+    to {
+        transform: scaleX(1);
+    }
+}
+
+@media @mobile {
+    .pager {
+        .control {
+            display: none;
+        }
+
+        .segments {
+            padding: 0 0.25rem;
+
+            .segment {
+                width: 1.15rem;
+
+                &.on {
+                    width: 2.75rem;
+                }
+            }
+        }
+    }
+}
