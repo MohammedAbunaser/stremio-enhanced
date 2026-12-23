@@ -8,12 +8,25 @@ import { promisify } from 'node:util';
 import { lookupFillers } from './animeFillerList.mjs';
 import { lookupContentAdvisory } from './contentAdvisory.mjs';
 import { createSkipRefineService } from './skipRefine.mjs';
-import { createNativeMedia } from './nativeMedia.mjs';
 import { createHttpDiskCache } from './httpDiskCache.mjs';
 import { createSubtitleSyncService, isValidHttpUrl, resolveFfmpegPath } from './subtitleSync.mjs';
 
+let createNativeMedia = () => ({
+    register: () => null,
+    serve: async (_id, _req, res, headers) => {
+        res.writeHead(404, headers).end();
+    },
+    release: () => {},
+});
+if (fs.existsSync(new URL('./nativeMedia.mjs', import.meta.url))) {
+    ({ createNativeMedia } = await import('./nativeMedia.mjs'));
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BUILD_DIR = process.env.SE_BUILD_DIR || path.resolve(__dirname, '..', 'build-linux');
+const DEFAULT_BUILD_DIR = fs.existsSync(path.resolve(__dirname, '..', 'build'))
+    ? path.resolve(__dirname, '..', 'build')
+    : path.resolve(__dirname, '..', 'build-linux');
+const BUILD_DIR = process.env.SE_BUILD_DIR || DEFAULT_BUILD_DIR;
 const PORT = Number(process.env.PORT || 8080);
 const PROXY_PORT = Number(process.env.PROXY_PORT || 11471);
 const execute = promisify(execFile);

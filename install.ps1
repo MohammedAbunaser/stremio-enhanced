@@ -68,9 +68,25 @@ try {
     Write-Host "[..] Extracting package..." -ForegroundColor Cyan
     Expand-Archive -Path $zipFile -DestinationPath $extractDir -Force
 
-    # 3. Stop running Stremio_Enhanced instances if open
+    # 3. Stop running Stremio_Enhanced instances and stale local UI/proxy servers if open
     Get-Process -Name "Stremio_Enhanced" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    try {
+        Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -match 'serve-build\.mjs|stremio-enhanced-server\.cjs' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {
+        # Best effort cleanup of stale background node server
+    }
     Start-Sleep -Milliseconds 500
+
+    # Clear stale WebView2 Service Worker / HTTP caches so updated UI assets load immediately
+    $wvDefault = Join-Path $stremioDir "stremio-shell-ng.exe.WebView2\EBWebView\Default"
+    foreach ($cacheSub in @("Service Worker", "Cache", "Code Cache")) {
+        $cachePath = Join-Path $wvDefault $cacheSub
+        if (Test-Path -LiteralPath $cachePath) {
+            Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 
     # 4. Copy app bundle to %LOCALAPPDATA%\Programs\Stremio_Enhanced
     Write-Host "[..] Installing Stremio Enhanced files..." -ForegroundColor Cyan
