@@ -55,6 +55,58 @@ module.exports = function videoSubtitleLoader(source) {
     replace(parse, `return rememberSubtitle(parsedSubtitles, JSON.stringify([track.id, isASS, text]), function() {
                 ${parse};
             })`);
+    replace("subtitlesElement.style.textAlign = 'center';", "subtitlesElement.style.textAlign = 'center';\n        subtitlesElement.style.overflow = 'visible';");
+    replace("topCuesElement.style.left = '0';", "topCuesElement.style.left = '0';\n            topCuesElement.style.overflow = 'visible';");
+    replace("bottomCuesElement.style.left = '0';", "bottomCuesElement.style.left = '0';\n            bottomCuesElement.style.overflow = 'visible';");
+    replace('var lastTimeIndex = null;', `var lastTimeIndex = null;
+        var exitingSubtitlesTimer = null;
+        function clearSubtitlesElement() {
+            if (exitingSubtitlesTimer !== null) {
+                if (typeof clearTimeout === 'function') clearTimeout(exitingSubtitlesTimer);
+                exitingSubtitlesTimer = null;
+            }
+            while (subtitlesElement.hasChildNodes()) {
+                subtitlesElement.removeChild(subtitlesElement.lastChild);
+            }
+        }`);
+    replace('lastTimeIndex = timeIndex;', `var isNewCue = timeIndex !== lastTimeIndex;
+            lastTimeIndex = timeIndex;`);
+    replace(`            while (subtitlesElement.hasChildNodes()) {
+                subtitlesElement.removeChild(subtitlesElement.lastChild);
+            }
+
+            if (timeIndex === -1) {
+                return;
+            }`, `            var renderedCueNodes = timeIndex === -1 ? [] : subtitlesRenderer.render(cuesByTime, timeIndex);
+            if (renderedCueNodes.length === 0) {
+                if (isNewCue && subtitlesElement.hasChildNodes() && typeof setTimeout === 'function') {
+                    if (exitingSubtitlesTimer !== null) {
+                        if (typeof clearTimeout === 'function') clearTimeout(exitingSubtitlesTimer);
+                        exitingSubtitlesTimer = null;
+                    }
+                    var existingChildren = subtitlesElement.childNodes || subtitlesElement.children || [];
+                    var startedExit = false;
+                    for (var ei = 0; ei < existingChildren.length; ei++) {
+                        var existingNode = existingChildren[ei];
+                        if (existingNode && existingNode.hasChildNodes && existingNode.hasChildNodes() &&
+                            !(existingNode.classList && existingNode.classList.contains('stremio-sub-cue-exiting'))) {
+                            if (existingNode.classList) existingNode.classList.add('stremio-sub-cue-exiting');
+                            if (existingNode.style) {
+                                existingNode.style.pointerEvents = 'none';
+                            }
+                            startedExit = true;
+                        }
+                    }
+                    if (startedExit) {
+                        exitingSubtitlesTimer = setTimeout(clearSubtitlesElement, 130);
+                        return;
+                    }
+                }
+                clearSubtitlesElement();
+                return;
+            }
+            clearSubtitlesElement();`);
+    replace('subtitlesRenderer.render(cuesByTime, timeIndex).forEach(function(cueNode) {', 'renderedCueNodes.forEach(function(cueNode) {');
     replace('cueNode.style.textShadow = ', `var rtlCharRe = /[\\u0590-\\u05ff\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff\\ufb50-\\ufdff\\ufe70-\\ufeff]/;
                 var isRtlCue = rtlCharRe.test(cueNode.textContent || '');
                 if (isRtlCue) {
@@ -97,10 +149,66 @@ module.exports = function videoSubtitleLoader(source) {
                     : tracks.find(function(track) { return track.id === selectedTrackId; })?.lang;
                 var isArabicTrack = /^(ar|ara|arb|arabic)(?:$|[-_])/i.test(language);
                 cueNode.style.fontFamily = isRtlCue || isArabicTrack
-                    ? 'var(--nuvio-sub-font-ar, var(--nuvio-sub-font))' : 'var(--nuvio-sub-font)';
-                cueNode.style.webkitTextStroke = 'var(--nuvio-sub-outline)';
+                    ? 'var(--enhanced-sub-font-ar, var(--enhanced-sub-font))' : 'var(--enhanced-sub-font)';
+                cueNode.style.webkitTextStroke = 'var(--enhanced-sub-outline)';
                 cueNode.style.paintOrder = 'stroke fill';
-                cueNode.style.textShadow = 'var(--nuvio-sub-shadow, ' + `);
+                if (isNewCue && cueNode.classList) {
+                    cueNode.classList.add('stremio-sub-cue-animated');
+                }
+                if (cueNode.childNodes && cueNode.childNodes.length > 0 && typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof document.createTextNode === 'function') {
+                    var segLines = [[]];
+                    (function collectCueLines(parentNode, wrappers) {
+                        var children = Array.prototype.slice.call(parentNode.childNodes);
+                        for (var li = 0; li < children.length; li++) {
+                            var child = children[li];
+                            if (child.nodeType === 1 && child.tagName && child.tagName.toUpperCase() === 'BR') {
+                                segLines.push([]);
+                            } else if (child.nodeType === 3 && typeof child.nodeValue === 'string') {
+                                var parts = child.nodeValue.split('\\n');
+                                for (var pi = 0; pi < parts.length; pi++) {
+                                    if (pi > 0) segLines.push([]);
+                                    if (parts[pi].length > 0) {
+                                        var leaf = document.createTextNode(parts[pi]);
+                                        for (var wi = wrappers.length - 1; wi >= 0; wi--) {
+                                            var wrapClone = wrappers[wi].cloneNode(false);
+                                            wrapClone.appendChild(leaf);
+                                            leaf = wrapClone;
+                                        }
+                                        segLines[segLines.length - 1].push(leaf);
+                                    }
+                                }
+                            } else if (child.nodeType === 1 && child.childNodes && child.childNodes.length > 0) {
+                                collectCueLines(child, wrappers.concat(child));
+                            } else {
+                                segLines[segLines.length - 1].push(child);
+                            }
+                        }
+                    })(cueNode, []);
+                    while (cueNode.firstChild) cueNode.removeChild(cueNode.firstChild);
+                    var useRtlSegment = isRtlCue || isArabicTrack;
+                    for (var si = 0; si < segLines.length; si++) {
+                        if (segLines[si].length === 0) continue;
+                        var lineNode = document.createElement('span');
+                        if (lineNode.classList) lineNode.classList.add('stremio-sub-cue-line');
+                        var segNode = document.createElement('span');
+                        if (segNode.classList) {
+                            segNode.classList.add('stremio-sub-cue-segment');
+                            if (useRtlSegment) segNode.classList.add('stremio-sub-cue-segment-rtl');
+                        }
+                        segNode.style.backgroundColor = backgroundColor;
+                        for (var ni = 0; ni < segLines[si].length; ni++) {
+                            segNode.appendChild(segLines[si][ni]);
+                        }
+                        lineNode.appendChild(segNode);
+                        cueNode.appendChild(lineNode);
+                    }
+                    if (cueNode.classList) cueNode.classList.add('stremio-sub-cue-box');
+                    cueNode.style.backgroundColor = 'transparent';
+                    cueNode.style.padding = '0.08em 0';
+                    cueNode.style.lineHeight = '1.55';
+                    cueNode.style.overflow = 'visible';
+                }
+                cueNode.style.textShadow = 'var(--enhanced-sub-shadow, ' + `);
     replace("' + outlineColor;\n", "' + outlineColor + ')';\n");
     replace('var assSubtitlesStylingEnabled =', 'var embeddedStyleHelper = null;\n        var embeddedStyleStream = null;\n        var assSubtitlesStylingEnabled =');
     replace('var virtualSource = track &&', `if (embeddedStyleHelper && embeddedStyleStream && track && track.embedded &&

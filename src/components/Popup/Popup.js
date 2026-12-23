@@ -160,12 +160,22 @@ const Popup = ({ open, direction, portal = false, autoFocus = false, menuClassNa
             window.removeEventListener('scroll', onScroll, true);
         };
     }, [open, portal]);
+    React.useEffect(() => {
+        if (!open) return;
+        const raf = requestAnimationFrame(() => {
+            const menu = menuRef.current;
+            if (!menu || menu.contains(document.activeElement)) return;
+            const first = menu.querySelector('[tabindex]:not([data-focus-guard]):not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"])');
+            first?.focus({ focusVisible: true });
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [open]);
     const menu = open ? <FocusLock
         ref={menuRef}
         className={classnames(styles['menu-container'], menuClassName, portal ? styles['portal-menu'] : styles[`menu-direction-${direction || autoDirection}`])}
         autoFocus={autoFocus}
         returnFocus={portal ? { preventScroll: true } : false}
-        lockProps={{ onMouseDown: menuOnMouseDown }}
+        lockProps={{ onMouseDown: menuOnMouseDown, 'data-gamepad-popup': 'true' }}
     >
         {renderMenu()}
     </FocusLock> : null;

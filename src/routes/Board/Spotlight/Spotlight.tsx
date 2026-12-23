@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import classNames from 'classnames';
 import { useCore } from 'stremio/core';
@@ -37,7 +37,7 @@ const Spotlight = ({ className, items, sentinelRef, offscreen = false }: Props) 
     const [lowEffects, setLowEffects] = useState(() => getSetting('lowEffects'));
     useEffect(() => subscribeSettings((settings) => setLowEffects(settings.lowEffects)), []);
     const ids = useMemo(() => items.map((item) => item.id), [items]);
-    const { index, paused, shown, go, pause, togglePaused } = useCarousel(ids, reducedMotion);
+    const { index, paused, shown, go, pause, togglePaused } = useCarousel(ids, true);
     const swipeStart = useRef<number | null>(null);
     const stopped = paused || isMobile || !routeActive || offscreen;
 
@@ -61,7 +61,7 @@ const Spotlight = ({ className, items, sentinelRef, offscreen = false }: Props) 
         swipeStart.current = null;
     };
 
-    const onToggleLibrary = (item: MetaItemPreviewCatalogsWithExtra) => {
+    const onToggleLibrary = useCallback((item: MetaItemPreviewCatalogsWithExtra) => {
         core.transport.dispatch({
             action: 'Ctx',
             args: item.inLibrary ?
@@ -69,7 +69,7 @@ const Spotlight = ({ className, items, sentinelRef, offscreen = false }: Props) 
                 :
                 { action: 'AddToLibrary', args: item }
         });
-    };
+    }, [core]);
 
     return (
         <section
@@ -96,13 +96,16 @@ const Spotlight = ({ className, items, sentinelRef, offscreen = false }: Props) 
             </div>
             {
                 items.map((item, slide) => (
-                    <Slide
-                        key={item.id}
-                        id={`${id}-${slide}`}
-                        item={item}
-                        active={slide === index}
-                        onToggleLibrary={onToggleLibrary}
-                    />
+                    shown.has(item.id) ?
+                        <Slide
+                            key={item.id}
+                            id={`${id}-${slide}`}
+                            item={item}
+                            active={slide === index}
+                            onToggleLibrary={onToggleLibrary}
+                        />
+                        :
+                        null
                 ))
             }
             <Pager

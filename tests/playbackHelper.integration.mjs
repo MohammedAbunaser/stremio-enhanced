@@ -162,8 +162,8 @@ const checkPlayerRoute = async (executable, profile, route) => {
                 })()`), true, 'English and Arabic pickers should allow independent font choices');
                 const getImportedFont = () => evaluate(`(() => {
                     const rootStyle = getComputedStyle(document.documentElement);
-                    if (!rootStyle.getPropertyValue('--nuvio-sub-font').includes('Arial')) return;
-                    const family = rootStyle.getPropertyValue('--nuvio-sub-font-ar');
+                    if (!rootStyle.getPropertyValue('--enhanced-sub-font').includes('Arial')) return;
+                    const family = rootStyle.getPropertyValue('--enhanced-sub-font-ar');
                     return Array.from(document.fonts).find((font) => family.startsWith(font.family) && font.family.startsWith('StremioImported-'))?.family;
                 })()`);
                 let importedFont;

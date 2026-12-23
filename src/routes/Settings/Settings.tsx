@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useLocation, useNavigate, useParams } from 'react-router';
 import classnames from 'classnames';
 import { useBinaryState, useMediaQuery, useModelState, useProfile, useRouteFocused, useStreamingServer, withCoreSuspender } from 'stremio/common';
+import { useGamepad } from 'stremio/services';
+import { emitGamepadFeedback } from 'stremio/enhancements/gamepadFeedback/gamepadFeedback';
 import screenSizes from 'stremio/common/screen-sizes.less';
 import { MainNavBars } from 'stremio/components';
 import { Page } from './components';
@@ -35,6 +37,7 @@ const Settings = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const routeFocused = useRouteFocused();
+    const gamepad = useGamepad();
     const profile = useProfile();
     const ctx = useModelState({ model: 'ctx' });
     const streamingServer = useStreamingServer();
@@ -127,6 +130,32 @@ const Settings = () => {
     useEffect(() => {
         setQuery('');
     }, [page?.id]);
+
+    useEffect(() => {
+        if (!routeFocused || !gamepad || hubLayout || searching || pages.length < 2) return;
+        const canSwitch = () => !document.querySelector('dialog[open], [data-gamepad-popup="true"], [data-gamepad-modal]');
+        const cycle = (delta: -1 | 1) => {
+            if (!canSwitch()) return;
+            const currentIdx = Math.max(0, pages.findIndex(({ id }) => id === page?.id));
+            const nextIdx = currentIdx + delta;
+            emitGamepadFeedback('move');
+            if (nextIdx < 0) {
+                navigate('/addons');
+            } else if (nextIdx >= pages.length) {
+                navigate('/');
+            } else {
+                navigate(`/settings/${pages[nextIdx].id}`);
+            }
+        };
+        const onPrev = () => cycle(-1);
+        const onNext = () => cycle(1);
+        gamepad.on('buttonLT', 'settings-tabs', onPrev);
+        gamepad.on('buttonRT', 'settings-tabs', onNext);
+        return () => {
+            gamepad.off('buttonLT', 'settings-tabs', onPrev);
+            gamepad.off('buttonRT', 'settings-tabs', onNext);
+        };
+    }, [routeFocused, gamepad, hubLayout, searching, pages, page?.id, navigate]);
 
     useEffect(() => {
         if (!routeFocused || !searching) return;

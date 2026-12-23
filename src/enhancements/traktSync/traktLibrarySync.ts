@@ -1,7 +1,7 @@
 import { getSettings } from '../config.ts';
 
 const SYNC_COOLDOWN_MS = 10 * 60 * 1000;
-const LAST_SYNC_STORAGE_KEY = 'stremio_nuvio_trakt_sync_v1';
+const LAST_SYNC_STORAGE_KEY = 'stremio_enhanced_trakt_sync_v1';
 const MAX_ADD_PER_SYNC = 120;
 const CINEMETA_CONCURRENCY = 6;
 

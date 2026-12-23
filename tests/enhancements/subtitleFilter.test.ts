@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     buildSubtitleCandidates,
+    canonicalizeLanguage,
     filterSubtitles,
     groupAndSortMenuSubtitles,
+    isArabicTrack,
     prepareEmbeddedCatalog,
     prepareExternalCatalog,
     proxySubtitleUrl,
@@ -171,6 +173,44 @@ describe('enhancements/subtitleFilter', () => {
             { id: '3', lang: 'eng', label: 'English [Full]' },
         ], ['eng']);
         assert.deepEqual(ordered.map((t) => t.id), ['3', '1', '2']);
+    });
+
+    it('prepareEmbeddedCatalog keeps untagged embedded tracks alongside matching languages while hiding clearly unrelated ones', () => {
+        assert.equal(canonicalizeLanguage('Track 1'), null);
+        assert.equal(canonicalizeLanguage('Track1'), null);
+        assert.equal(isArabicTrack({ lang: 'Track 1', label: 'العربية' }), true);
+
+        const catalog = prepareEmbeddedCatalog([
+            { id: 'EMBEDDED_1', lang: 'Track 1', label: '', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_2', lang: 'und', label: '', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_3', lang: '', label: 'Full Subtitles', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_4', lang: 'eng', label: 'English (Signs & Songs)', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_5', lang: 'ara', label: 'Arabic', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_6', lang: 'fre', label: 'French', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_7', lang: 'und', label: 'Spanish (SDH)', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_8', lang: 'Track 2', label: 'Japanese', origin: 'EMBEDDED', embedded: true },
+        ], ['eng', 'en', 'ara', 'ar']);
+
+        assert.deepEqual(
+            catalog.map((t) => t.id),
+            ['EMBEDDED_1', 'EMBEDDED_2', 'EMBEDDED_3', 'EMBEDDED_5', 'EMBEDDED_4']
+        );
+
+        const withFrenchAllowed = prepareEmbeddedCatalog([
+            { id: 'EMBEDDED_1', lang: 'und', label: 'French (SDH)', origin: 'EMBEDDED', embedded: true },
+            { id: 'EMBEDDED_2', lang: 'spa', label: 'Spanish', origin: 'EMBEDDED', embedded: true },
+        ], ['fre']);
+        assert.deepEqual(withFrenchAllowed.map((t) => t.id), ['EMBEDDED_1']);
+    });
+
+    it('groupAndSortMenuSubtitles preserves Track 1 instead of collapsing it to "track"', () => {
+        const grouped = groupAndSortMenuSubtitles({
+            subtitlesTracks: [{ id: 'EMBEDDED_1', lang: 'Track 1', label: '', origin: 'EMBEDDED', embedded: true }],
+            defaultLanguage: 'eng',
+            localLanguage: 'local',
+        });
+        assert.deepEqual(grouped.languages, ['Track 1']);
+        assert.equal(grouped.allSubtitles[0].lang, 'Track 1');
     });
 
     it('prepareExternalCatalog ranks exclusive/hash matches higher and flags unverified tracks', () => {

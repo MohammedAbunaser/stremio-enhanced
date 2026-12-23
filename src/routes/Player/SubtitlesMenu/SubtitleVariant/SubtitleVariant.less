@@ -14,11 +14,20 @@
 
     &:hover {
         background-color: rgba(255, 255, 255, 0.06);
+
+        .quick-dual-pill {
+            opacity: 1;
+        }
     }
 
     &:global(.selected) {
         background-color: rgba(255, 255, 255, 0.1);
         border-color: rgba(255, 255, 255, 0.12);
+    }
+
+    &.dual-selected {
+        background-color: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.34);
     }
 
     .info {
@@ -69,25 +78,85 @@
         }
     }
 
+    .trailing {
+        flex: none;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.45rem;
+        margin-left: 0.55rem;
+        overflow: visible;
+    }
+
+    .slot-pill-primary {
+        flex: none;
+        padding: 0.14rem 0.42rem;
+        border-radius: 999px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: rgba(255, 255, 255, 0.85);
+        background-color: rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .quick-dual-pill {
+        flex: none;
+        padding: 0.18rem 0.48rem;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: rgba(255, 255, 255, 0.78);
+        background-color: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        opacity: 0;
+        cursor: pointer;
+        transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+
+        &:hover,
+        &:focus-visible {
+            opacity: 1;
+            color: #e0f2fe;
+            background-color: rgba(56, 189, 248, 0.22);
+            border-color: rgba(56, 189, 248, 0.55);
+            outline: none;
+        }
+
+        &.active {
+            opacity: 1;
+            color: #7dd3fc;
+            background-color: rgba(56, 189, 248, 0.18);
+            border-color: rgba(56, 189, 248, 0.45);
+        }
+    }
+
     .icon {
         flex: none;
         width: 0.45rem;
         height: 0.45rem;
         border-radius: 100%;
-        margin-left: 0.75rem;
-        background-color: var(--nuvio-accent, #ffffff);
-        box-shadow: 0 0 8px color-mix(in srgb, var(--nuvio-accent, #ffffff) 65%, transparent);
+        background-color: var(--enhanced-accent, #ffffff);
+        box-shadow: 0 0 8px color-mix(in srgb, var(--enhanced-accent, #ffffff) 65%, transparent);
+
+        &.dual-icon {
+            background-color: #38bdf8;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+        }
     }
 
     .loading-spinner {
         flex: none;
         width: 14px;
         height: 14px;
-        margin-left: 0.75rem;
         border: 2px solid color-mix(in srgb, var(--foreground-color-primary) 22%, transparent);
-        border-top-color: var(--nuvio-accent, #ffffff);
+        border-top-color: var(--enhanced-accent, #ffffff);
         border-radius: 50%;
         animation: subtitle-variant-spin 0.75s linear infinite;
+
+        &.dual-spinner {
+            border-top-color: #38bdf8;
+        }
     }
 }
 
@@ -135,7 +204,7 @@
 
     .variant-option .loading-spinner {
         animation: none;
-        border-color: var(--nuvio-accent, #ffffff);
+        border-color: var(--enhanced-accent, #ffffff);
         opacity: 0.65;
     }
 }

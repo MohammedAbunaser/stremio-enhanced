@@ -14,7 +14,7 @@ const VolumeSlider = ({ className, volume, onVolumeChangeRequested, muted }) => 
     const disabled = volume === null || isNaN(volume);
     const routeFocused = useRouteFocused();
     const [slidingVolume, setSlidingVolume] = React.useState(null);
-    const maxVolume = shell.active ? 200: 100;
+    const maxVolume = 200;
     const resetVolumeDebounced = React.useCallback(debounce(() => {
         setSlidingVolume(null);
     }, 100), []);
@@ -59,7 +59,7 @@ const VolumeSlider = ({ className, volume, onVolumeChangeRequested, muted }) => 
             disabled={disabled}
             onSlide={onSlide}
             onComplete={onComplete}
-            audioBoost={!!shell.active}
+            audioBoost={true}
         />
     );
 };

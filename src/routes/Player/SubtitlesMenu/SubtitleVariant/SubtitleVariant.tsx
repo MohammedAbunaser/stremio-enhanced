@@ -26,15 +26,31 @@ type SubtitlesTrack = {
 type Props = {
     track: SubtitlesTrack,
     selected: boolean,
+    dualMode?: boolean,
+    primaryBadge?: boolean,
+    secondarySelected?: boolean,
+    canSelectSecondary?: boolean,
     loading?: boolean,
     autoSyncStatus?: string | null,
     onSelect: (track: SubtitlesTrack) => void,
+    onSelectSecondary?: (track: SubtitlesTrack) => void,
 };
 
 const hasValidLabel = (label?: string) => label && label.length > 0 && !label.startsWith('http');
 const ASS_BADGE = 'ASS';
 
-const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = null, onSelect }: Props) => {
+const SubtitleVariant = ({
+    track,
+    selected,
+    dualMode = false,
+    primaryBadge = false,
+    secondarySelected = false,
+    canSelectSecondary = false,
+    loading = false,
+    autoSyncStatus = null,
+    onSelect,
+    onSelectSecondary,
+}: Props) => {
     const { t } = useTranslation();
     const toast = useToast();
     const buttonRef = useRef<HTMLElement>(null);
@@ -67,6 +83,20 @@ const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = nu
         onSelect(track);
     }, [onSelect, track]);
 
+    const onQuickDualClick = useCallback((event: React.MouseEvent | React.KeyboardEvent) => {
+        event.stopPropagation();
+        event.preventDefault();
+        if (onSelectSecondary) {
+            onSelectSecondary(track);
+        }
+    }, [onSelectSecondary, track]);
+
+    const onQuickDualKeyDown = useCallback((event: React.KeyboardEvent) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            onQuickDualClick(event);
+        }
+    }, [onQuickDualClick]);
+
     const copyToClipboard = useCallback((value: string, successKey: string, errorKey: string) => {
         navigator.clipboard.writeText(value)
             .then(() => toast.show({ type: 'success', title: t(successKey), timeout: 4000 }))
@@ -90,7 +120,10 @@ const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = nu
             ref={buttonRef}
             title={hoverTitle}
             onClick={onSelectClick}
-            className={classNames(styles['variant-option'], { 'selected': selected })}
+            className={classNames(styles['variant-option'], {
+                'selected': selected,
+                [styles['dual-selected']]: dualMode && selected,
+            })}
         >
             <div className={styles['info']}>
                 <div className={styles['variant-title']}>
@@ -104,7 +137,34 @@ const SubtitleVariant = ({ track, selected, loading = false, autoSyncStatus = nu
                 {autoSyncStatus?.startsWith('Auto-synced') &&
                     <span className={styles['auto-sync-badge']} title={autoSyncStatus} role="status">{autoSyncStatus}</span>}
             </div>
-            {loading ? <div className={styles['loading-spinner']} aria-hidden={'true'} /> : selected ? <div className={styles['icon']} /> : null}
+            <div className={styles['trailing']}>
+                {primaryBadge && (
+                    <span className={styles['slot-pill-primary']} title={t('ENHANCED_PRIMARY_SUBTITLE', { defaultValue: 'Primary subtitle' })}>
+                        1st
+                    </span>
+                )}
+                {!dualMode && canSelectSecondary && onSelectSecondary && (
+                    <span
+                        role={'button'}
+                        tabIndex={0}
+                        className={classNames(styles['quick-dual-pill'], {
+                            [styles['active']]: secondarySelected,
+                        })}
+                        title={secondarySelected
+                            ? t('ENHANCED_REMOVE_DUAL_SUBTITLE', { defaultValue: 'Remove as Dual subtitle' })
+                            : t('ENHANCED_SET_DUAL_SUBTITLE', { defaultValue: 'Set as Dual subtitle (top)' })}
+                        onClick={onQuickDualClick}
+                        onKeyDown={onQuickDualKeyDown}
+                    >
+                        {secondarySelected ? '2nd' : '+2'}
+                    </span>
+                )}
+                {loading ? (
+                    <div className={classNames(styles['loading-spinner'], { [styles['dual-spinner']]: dualMode })} aria-hidden={'true'} />
+                ) : selected ? (
+                    <div className={classNames(styles['icon'], { [styles['dual-icon']]: dualMode })} />
+                ) : null}
+            </div>
             {!track.embedded &&
                 <ContextMenu on={triggers} autoClose={true} lock={'bottom'}>
                     {downloadUrl ?

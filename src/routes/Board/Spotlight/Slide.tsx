@@ -91,4 +91,4 @@ const Slide = ({ id, item, active, onToggleLibrary }: Props) => {
     );
 };
 
-export default Slide;
+export default React.memo(Slide);

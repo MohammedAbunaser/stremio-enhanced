@@ -76,7 +76,7 @@ const Streaming = ({ profile, streamingServer }: Props) => {
                                 <Row
                                     rowId={'drive'}
                                     label={t('SETTINGS_CACHING_DRIVE')}
-                                    description={t('NUVIO_CACHE_DRIVE_DESCRIPTION', { defaultValue: 'Torrents and seekable HTTP or HTTPS video use the stremio-cache folder on this drive.' })}
+                                    description={t('ENHANCED_CACHE_DRIVE_DESCRIPTION', { defaultValue: 'Torrents and seekable HTTP or HTTPS video use the stremio-cache folder on this drive.' })}
                                     control={'wide'}
                                 >
                                     <div className={styles['cache-location-control']} title={cacheLocationSelect.title}>

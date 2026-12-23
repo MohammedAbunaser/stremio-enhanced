@@ -27,8 +27,8 @@ html:not(.active-slider-within) {
     background-color: @background-color;
 
     &[data-low-effects] {
-        --nuvio-blur: none;
-        --nuvio-decorative-animation: none;
+        --enhanced-blur: none;
+        --enhanced-decorative-animation: none;
 
         .layer.menu-layer {
             backdrop-filter: none;
@@ -149,8 +149,8 @@ html:not(.active-slider-within) {
             background: linear-gradient(180deg, rgba(16, 16, 24, 0.82) 0%, rgba(10, 10, 16, 0.92) 100%);
             border: 1px solid rgba(255, 255, 255, 0.12);
             box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
-            backdrop-filter: var(--nuvio-blur, blur(18px) saturate(140%));
-            -webkit-backdrop-filter: var(--nuvio-blur, blur(18px) saturate(140%));
+            backdrop-filter: var(--enhanced-blur, blur(18px) saturate(140%));
+            -webkit-backdrop-filter: var(--enhanced-blur, blur(18px) saturate(140%));
             overflow: auto;
         }
 
@@ -191,5 +191,98 @@ html:not(.active-slider-within) {
                 transition: none;
             }
         }
+    }
+}
+
+@keyframes stremio-sub-cue-in {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes stremio-sub-cue-out {
+    from {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translate3d(0, -3px, 0) scale(0.992);
+    }
+}
+
+@keyframes stremio-sub-cue-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes stremio-sub-cue-fade-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+:global(.stremio-sub-cue-line) {
+    display: block;
+    font-size: inherit;
+    line-height: 1;
+    overflow: visible !important;
+}
+
+:global(.stremio-sub-cue-line + .stremio-sub-cue-line) {
+    margin-top: 0.16em;
+}
+
+:global(.stremio-sub-cue-segment) {
+    display: inline;
+    font-size: inherit;
+    line-height: 1.55;
+    padding: 0.14em 0.34em 0.22em 0.34em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    white-space: pre-wrap;
+    overflow: visible !important;
+}
+
+:global(.stremio-sub-cue-segment-rtl) {
+    display: inline-block;
+    vertical-align: top;
+    line-height: 1.46;
+    padding: 0.04em 0.34em 0.08em 0.34em;
+}
+
+:global(.stremio-sub-cue-box) {
+    overflow: visible !important;
+    padding: 0.08em 0 !important;
+    line-height: 1.55 !important;
+}
+
+:global(.stremio-sub-cue-animated) {
+    animation: stremio-sub-cue-in 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+:global(.stremio-sub-cue-exiting) {
+    pointer-events: none;
+    animation: stremio-sub-cue-out 110ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :global(.stremio-sub-cue-animated) {
+        animation: stremio-sub-cue-fade-in 100ms ease-out both !important;
+    }
+    :global(.stremio-sub-cue-exiting) {
+        animation: stremio-sub-cue-fade-out 80ms ease-out forwards !important;
     }
 }

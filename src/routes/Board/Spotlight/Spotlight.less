@@ -42,7 +42,8 @@
             bottom: 0;
             left: 0;
             opacity: 0;
-            transition: opacity 0.9s ease;
+            will-change: opacity;
+            transition: opacity 0.55s ease;
 
             .image {
                 display: block;
@@ -50,17 +51,10 @@
                 height: 100%;
                 object-fit: cover;
                 object-position: 72% 22%;
-                transform: scale(1.06);
-                transition: transform 0s linear 0.9s;
             }
 
             &.on {
                 opacity: 1;
-
-                .image {
-                    transform: scale(1);
-                    transition: transform 14s ease-out;
-                }
             }
         }
 
@@ -91,12 +85,6 @@
 @media (hover: hover) {
     .spotlight .pager:hover {
         --spotlight-play-state: paused;
-    }
-}
-
-@starting-style {
-    .spotlight .art .backdrop.on .image {
-        transform: scale(1.06);
     }
 }
 

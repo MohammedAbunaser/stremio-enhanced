@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ColorInput, MultiselectMenu, Toggle } from 'stremio/components';
-import { getSettings, setSetting, subscribeSettings, HOLD_SPACE_SPEEDS, type BufferCacheSettings, type NuvioSettings, type SkipSegmentsSettings } from 'stremio/enhancements/config';
+import { getSettings, setSetting, subscribeSettings, HOLD_SPACE_SPEEDS, type BufferCacheSettings, type EnhancedSettings, type SkipSegmentsSettings, type VideoShaderPreset } from 'stremio/enhancements/config';
 import {
     BUFFER_CACHE_PRESETS,
     MAX_BUFFER_RAM_MIB,
@@ -20,7 +20,7 @@ type Props = {
     profile: Profile,
 };
 
-type BooleanNuvioSettingKey =
+type BooleanEnhancedSettingKey =
     | 'preferOriginalAudio'
     | 'autoSyncSubtitles'
     | 'suppressSubtitlesLoadedToast'
@@ -37,33 +37,33 @@ const ALLOWED_SUBTITLE_LANGUAGES = ['eng', 'en', 'ara', 'ar'];
 
 const SKIP_SEGMENT_TOGGLES: { rowId: string, key: SkipSegmentSettingKey, labelKey: string, defaultLabel: string }[] = [
     {
-        rowId: 'nuvioSkipEnabled',
+        rowId: 'enhancedSkipEnabled',
         key: 'enabled',
-        labelKey: 'NUVIO_ENABLE_SKIP_SEGMENTS',
+        labelKey: 'ENHANCED_ENABLE_SKIP_SEGMENTS',
         defaultLabel: 'Enable skip segments',
     },
     {
-        rowId: 'nuvioSkipIntro',
+        rowId: 'enhancedSkipIntro',
         key: 'intro',
-        labelKey: 'NUVIO_SKIP_INTRO',
+        labelKey: 'ENHANCED_SKIP_INTRO',
         defaultLabel: 'Skip intro',
     },
     {
-        rowId: 'nuvioSkipRecap',
+        rowId: 'enhancedSkipRecap',
         key: 'recap',
-        labelKey: 'NUVIO_SKIP_RECAP',
+        labelKey: 'ENHANCED_SKIP_RECAP',
         defaultLabel: 'Skip recap',
     },
     {
-        rowId: 'nuvioSkipOutro',
+        rowId: 'enhancedSkipOutro',
         key: 'outro',
-        labelKey: 'NUVIO_SKIP_OUTRO',
+        labelKey: 'ENHANCED_SKIP_OUTRO',
         defaultLabel: 'Skip outro',
     },
     {
-        rowId: 'nuvioSkipPostCredits',
+        rowId: 'enhancedSkipPostCredits',
         key: 'postCredits',
-        labelKey: 'NUVIO_SKIP_POST_CREDITS',
+        labelKey: 'ENHANCED_SKIP_POST_CREDITS',
         defaultLabel: 'Skip to post-credits',
     },
 ];
@@ -75,15 +75,15 @@ const Player = ({ profile }: Props) => {
     const [showBufferControls, setShowBufferControls] = useState(false);
     useEffect(() => {
         if (searchHit?.startsWith('subShadow') && searchHit !== 'subShadow') setShowShadowControls(true);
-        if (searchHit?.startsWith('nuvioBuffer') && searchHit !== 'nuvioBufferEnabled') setShowBufferControls(true);
+        if (searchHit?.startsWith('enhancedBuffer') && searchHit !== 'enhancedBufferEnabled') setShowBufferControls(true);
     }, [searchHit]);
-    const [nuvioSettings, setNuvioSettings] = useState<NuvioSettings>(() => getSettings());
-    const subtitleStyle = nuvioSettings.subtitleStyle;
-    const updateSubtitleStyle = useCallback((changes: Partial<NuvioSettings['subtitleStyle']>) => {
+    const [enhancedSettings, setEnhancedSettings] = useState<EnhancedSettings>(() => getSettings());
+    const subtitleStyle = enhancedSettings.subtitleStyle;
+    const updateSubtitleStyle = useCallback((changes: Partial<EnhancedSettings['subtitleStyle']>) => {
         setSetting('subtitleStyle', { ...getSettings().subtitleStyle, ...changes });
     }, []);
 
-    const bufferCache = normalizeBufferCacheSettings(nuvioSettings.bufferCache);
+    const bufferCache = normalizeBufferCacheSettings(enhancedSettings.bufferCache);
     const bufferPreset = detectBufferCachePreset(bufferCache);
     const updateBufferCache = useCallback((changes: Partial<BufferCacheSettings>) => {
         const next = normalizeBufferCacheSettings({ ...getSettings().bufferCache, ...changes });
@@ -101,7 +101,7 @@ const Player = ({ profile }: Props) => {
     const formatSeconds = useCallback((sec: number) => (sec >= 60 && sec % 60 === 0 ? `${sec / 60}m` : `${sec}s`), []);
 
     useEffect(() => {
-        return subscribeSettings(setNuvioSettings);
+        return subscribeSettings(setEnhancedSettings);
     }, []);
 
     const toggleAllowedSubtitles = useCallback(() => {
@@ -112,7 +112,7 @@ const Player = ({ profile }: Props) => {
         );
     }, []);
 
-    const toggleNuvioBoolean = useCallback((key: BooleanNuvioSettingKey) => {
+    const toggleEnhancedBoolean = useCallback((key: BooleanEnhancedSettingKey) => {
         const current = getSettings();
         setSetting(key, !current[key]);
     }, []);
@@ -132,14 +132,14 @@ const Player = ({ profile }: Props) => {
         });
     }, []);
 
-    const renderToggleRow = (rowId: string, key: BooleanNuvioSettingKey, labelKey: string, defaultLabel: string) => {
+    const renderToggleRow = (rowId: string, key: BooleanEnhancedSettingKey, labelKey: string, defaultLabel: string) => {
         const label = t(labelKey, { defaultValue: defaultLabel });
         return (
             <Row key={rowId} rowId={rowId} label={label}>
                 <Toggle
                     aria-label={label}
-                    checked={nuvioSettings[key]}
-                    onClick={() => toggleNuvioBoolean(key)}
+                    checked={enhancedSettings[key]}
+                    onClick={() => toggleEnhancedBoolean(key)}
                 />
             </Row>
         );
@@ -170,26 +170,26 @@ const Player = ({ profile }: Props) => {
                     <MultiselectMenu className={'multiselect'} portal={true} {...subtitlesLanguageSelect} />
                 </Row>
                 <Row
-                    rowId={'nuvioSubtitlesFilter'}
-                    label={t('NUVIO_ENGLISH_ARABIC_SUBTITLES', { defaultValue: 'English & Arabic subtitles only' })}
+                    rowId={'enhancedSubtitlesFilter'}
+                    label={t('ENHANCED_ENGLISH_ARABIC_SUBTITLES', { defaultValue: 'English & Arabic subtitles only' })}
                 >
                     <Toggle
-                        aria-label={t('NUVIO_ENGLISH_ARABIC_SUBTITLES', { defaultValue: 'English & Arabic subtitles only' })}
-                        checked={nuvioSettings.allowedSubtitleLanguages.length > 0}
+                        aria-label={t('ENHANCED_ENGLISH_ARABIC_SUBTITLES', { defaultValue: 'English & Arabic subtitles only' })}
+                        checked={enhancedSettings.allowedSubtitleLanguages.length > 0}
                         onClick={toggleAllowedSubtitles}
                     />
                 </Row>
-                {renderToggleRow('nuvioAutoSyncSubtitles', 'autoSyncSubtitles', 'NUVIO_AUTO_SYNC_SUBTITLES', 'Auto-sync subtitles')}
-                {renderToggleRow('nuvioSuppressSubtitlesPopup', 'suppressSubtitlesLoadedToast', 'NUVIO_HIDE_SUBTITLES_LOADED_POPUP', 'Hide "Subtitles loaded" popup')}
+                {renderToggleRow('enhancedAutoSyncSubtitles', 'autoSyncSubtitles', 'ENHANCED_AUTO_SYNC_SUBTITLES', 'Auto-sync subtitles')}
+                {renderToggleRow('enhancedSuppressSubtitlesPopup', 'suppressSubtitlesLoadedToast', 'ENHANCED_HIDE_SUBTITLES_LOADED_POPUP', 'Hide "Subtitles loaded" popup')}
                 <Row
-                    rowId={'nuvioOverrideEmbeddedAssStyle'}
-                    label={t('NUVIO_OVERRIDE_EMBEDDED_ASS', { defaultValue: 'Use custom style for embedded & ASS subtitles' })}
-                    description={t('NUVIO_OVERRIDE_EMBEDDED_ASS_DESC', { defaultValue: 'Override embedded and ASS/SSA subtitle fonts, colors, outlines, and size with your own style' })}
+                    rowId={'enhancedOverrideEmbeddedAssStyle'}
+                    label={t('ENHANCED_OVERRIDE_EMBEDDED_ASS', { defaultValue: 'Use custom style for embedded & ASS subtitles' })}
+                    description={t('ENHANCED_OVERRIDE_EMBEDDED_ASS_DESC', { defaultValue: 'Override embedded and ASS/SSA subtitle fonts, colors, outlines, and size with your own style' })}
                 >
                     <Toggle
-                        aria-label={t('NUVIO_OVERRIDE_EMBEDDED_ASS', { defaultValue: 'Use custom style for embedded & ASS subtitles' })}
-                        checked={nuvioSettings.overrideEmbeddedAssStyle}
-                        onClick={() => toggleNuvioBoolean('overrideEmbeddedAssStyle')}
+                        aria-label={t('ENHANCED_OVERRIDE_EMBEDDED_ASS', { defaultValue: 'Use custom style for embedded & ASS subtitles' })}
+                        checked={enhancedSettings.overrideEmbeddedAssStyle}
+                        onClick={() => toggleEnhancedBoolean('overrideEmbeddedAssStyle')}
                     />
                 </Row>
                 <Row rowId={'subSize'} label={t('SETTINGS_SUBTITLES_SIZE')} control={'wide'}>
@@ -206,8 +206,8 @@ const Player = ({ profile }: Props) => {
                 </Row>
             </Group>
 
-            <Group title={t('NUVIO_SUBTITLE_APPEARANCE', { defaultValue: 'Subtitle appearance' })}>
-                <Row rowId={'subFont'} label={t('NUVIO_SUBTITLE_FONT', { defaultValue: 'Subtitle font' })} control={'wide'}>
+            <Group title={t('ENHANCED_SUBTITLE_APPEARANCE', { defaultValue: 'Subtitle appearance' })}>
+                <Row rowId={'subFont'} label={t('ENHANCED_SUBTITLE_FONT', { defaultValue: 'Subtitle font' })} control={'wide'}>
                     <SubtitleFontPicker />
                 </Row>
                 <Row rowId={'subColor'} label={t('SETTINGS_SUBTITLES_COLOR')} control={'wide'}>
@@ -226,41 +226,41 @@ const Player = ({ profile }: Props) => {
                         }}
                     />
                 </Row>
-                <Row rowId={'subOutlineStrength'} label={t('NUVIO_OUTLINE_STRENGTH', { defaultValue: 'Outline strength' })} control={'wide'}>
+                <Row rowId={'subOutlineStrength'} label={t('ENHANCED_OUTLINE_STRENGTH', { defaultValue: 'Outline strength' })} control={'wide'}>
                     <SubtitleStyleSlider
-                        label={t('NUVIO_OUTLINE_STRENGTH', { defaultValue: 'Outline strength' })}
+                        label={t('ENHANCED_OUTLINE_STRENGTH', { defaultValue: 'Outline strength' })}
                         max={6}
                         step={0.5}
                         value={subtitleStyle.outlineEnabled ? subtitleStyle.outlineWidth : 0}
                         onChange={(value) => updateSubtitleStyle({ outlineWidth: value, outlineEnabled: value > 0 })}
                     />
                 </Row>
-                <Row rowId={'subShadow'} label={t('NUVIO_DROP_SHADOW', { defaultValue: 'Drop shadow' })}>
+                <Row rowId={'subShadow'} label={t('ENHANCED_DROP_SHADOW', { defaultValue: 'Drop shadow' })}>
                     <Toggle
-                        aria-label={t('NUVIO_DROP_SHADOW', { defaultValue: 'Drop shadow' })}
+                        aria-label={t('ENHANCED_DROP_SHADOW', { defaultValue: 'Drop shadow' })}
                         checked={subtitleStyle.shadowEnabled}
                         onClick={() => updateSubtitleStyle({ shadowEnabled: !subtitleStyle.shadowEnabled })}
                     />
                 </Row>
                 {(subtitleStyle.shadowEnabled || showShadowControls) && (
                     <React.Fragment>
-                        <Row rowId={'subShadowOffset'} label={t('NUVIO_SHADOW_DISTANCE', { defaultValue: 'Shadow distance' })} control={'wide'}>
+                        <Row rowId={'subShadowOffset'} label={t('ENHANCED_SHADOW_DISTANCE', { defaultValue: 'Shadow distance' })} control={'wide'}>
                             <SubtitleStyleSlider
-                                label={t('NUVIO_SHADOW_DISTANCE', { defaultValue: 'Shadow distance' })}
+                                label={t('ENHANCED_SHADOW_DISTANCE', { defaultValue: 'Shadow distance' })}
                                 max={12}
                                 value={subtitleStyle.shadowOffset ?? 2}
                                 onChange={(value) => updateSubtitleStyle({ shadowOffset: value })}
                             />
                         </Row>
-                        <Row rowId={'subShadowBlur'} label={t('NUVIO_SHADOW_BLUR', { defaultValue: 'Shadow blur' })} control={'wide'}>
+                        <Row rowId={'subShadowBlur'} label={t('ENHANCED_SHADOW_BLUR', { defaultValue: 'Shadow blur' })} control={'wide'}>
                             <SubtitleStyleSlider
-                                label={t('NUVIO_SHADOW_BLUR', { defaultValue: 'Shadow blur' })}
+                                label={t('ENHANCED_SHADOW_BLUR', { defaultValue: 'Shadow blur' })}
                                 max={20}
                                 value={subtitleStyle.shadowBlur ?? 6}
                                 onChange={(value) => updateSubtitleStyle({ shadowBlur: value })}
                             />
                         </Row>
-                        <Row rowId={'subShadowColor'} label={t('NUVIO_SHADOW_COLOR', { defaultValue: 'Shadow color' })} control={'wide'}>
+                        <Row rowId={'subShadowColor'} label={t('ENHANCED_SHADOW_COLOR', { defaultValue: 'Shadow color' })} control={'wide'}>
                             <ColorInput
                                 className={'color-input'}
                                 value={subtitleStyle.shadowColor ?? '#000000d9'}
@@ -275,28 +275,28 @@ const Player = ({ profile }: Props) => {
                 <Row rowId={'audio'} label={t('SETTINGS_DEFAULT_AUDIO_TRACK')} control={'wide'}>
                     <MultiselectMenu className={'multiselect'} portal={true} {...audioLanguageSelect} />
                 </Row>
-                {renderToggleRow('nuvioPreferOriginalAudio', 'preferOriginalAudio', 'NUVIO_PREFER_ORIGINAL_AUDIO', 'Prefer original audio')}
+                {renderToggleRow('enhancedPreferOriginalAudio', 'preferOriginalAudio', 'ENHANCED_PREFER_ORIGINAL_AUDIO', 'Prefer original audio')}
             </Group>
 
             <Group title={t('SETTINGS_SECTION_AUTO_PLAY')}>
                 <Row rowId={'auto'} label={t('AUTO_PLAY')}>
                     <Toggle aria-label={t('AUTO_PLAY')} {...bingeWatchingToggle} />
                 </Row>
-                {renderToggleRow('nuvioNextEpisodePreload', 'enableNextEpisodePreload', 'NUVIO_NEXT_EPISODE_PRELOAD', 'Next-episode preload & countdown')}
+                {renderToggleRow('enhancedNextEpisodePreload', 'enableNextEpisodePreload', 'ENHANCED_NEXT_EPISODE_PRELOAD', 'Next-episode preload & countdown')}
                 <Row rowId={'popup'} label={t('SETTINGS_NEXT_VIDEO_POPUP_DURATION')} control={'wide'}>
                     <MultiselectMenu className={'multiselect'} portal={true} {...nextVideoPopupDurationSelect} />
                 </Row>
             </Group>
 
-            <Group title={t('NUVIO_SKIP_SEGMENTS', { defaultValue: 'Skip segments' })}>
+            <Group title={t('ENHANCED_SKIP_SEGMENTS', { defaultValue: 'Skip segments' })}>
                 {SKIP_SEGMENT_TOGGLES.map(({ rowId, key, labelKey, defaultLabel }) => {
                     const label = t(labelKey, { defaultValue: defaultLabel });
-                    const disabled = key !== 'enabled' && !nuvioSettings.skipSegments.enabled;
+                    const disabled = key !== 'enabled' && !enhancedSettings.skipSegments.enabled;
                     return (
                         <Row key={rowId} rowId={rowId} label={label}>
                             <Toggle
                                 aria-label={label}
-                                checked={nuvioSettings.skipSegments[key]}
+                                checked={enhancedSettings.skipSegments[key]}
                                 disabled={disabled}
                                 tabIndex={disabled ? -1 : 0}
                                 onClick={() => toggleSkipSegment(key)}
@@ -313,12 +313,12 @@ const Player = ({ profile }: Props) => {
                 <Row rowId={'seekShift'} label={t('SETTINGS_SEEK_KEY_SHIFT')} control={'wide'}>
                     <MultiselectMenu className={'multiselect'} portal={true} {...seekShortTimeDurationSelect} />
                 </Row>
-                <Row rowId={'nuvioHoldSpaceSpeed'} label={t('NUVIO_HOLD_SPACE_SPEED', { defaultValue: 'Hold Space playback speed' })} control={'wide'}>
+                <Row rowId={'enhancedHoldSpaceSpeed'} label={t('ENHANCED_HOLD_SPACE_SPEED', { defaultValue: 'Hold Space playback speed' })} control={'wide'}>
                     <MultiselectMenu
                         className={'multiselect'}
                         portal={true}
                         options={HOLD_SPACE_SPEEDS.map((speed) => ({ value: String(speed), label: `${speed}×` }))}
-                        value={String(nuvioSettings.holdSpaceSpeed)}
+                        value={String(enhancedSettings.holdSpaceSpeed)}
                         onSelect={(value) => setSetting('holdSpaceSpeed', Number(value))}
                     />
                 </Row>
@@ -327,21 +327,56 @@ const Player = ({ profile }: Props) => {
                 </Row>
             </Group>
 
-            <Group title={t('NUVIO_BUFFER_CACHE', { defaultValue: 'Buffer & RAM cache (MPV)' })}>
+            {'stremioLinux' in window && (
+                <Group title={'Linux playback'}>
+                    <Row rowId={'linuxFastSeek'} label={'Fast timeline jumps'}
+                        description={'For jumps of 20 seconds or more, start at a nearby keyframe. Turn off for exact positioning. Keyboard steps stay exact.'}>
+                        <Toggle aria-label={'Fast timeline jumps'} checked={enhancedSettings.linuxFastSeek}
+                            onClick={() => setSetting('linuxFastSeek', !enhancedSettings.linuxFastSeek)} />
+                    </Row>
+                    <Row rowId={'linuxReuseLinks'} label={'Reuse debrid links'}
+                        description={'Keep the resolved file link in memory during playback and refresh it if it expires. Turn off to connect directly with mpv.'}>
+                        <Toggle aria-label={'Reuse debrid links'} checked={enhancedSettings.linuxReuseLinks}
+                            onClick={() => setSetting('linuxReuseLinks', !enhancedSettings.linuxReuseLinks)} />
+                    </Row>
+                    <Row rowId={'linuxRefillSeconds'} label={'Refill after a stall'} control={'wide'}
+                        description={'Start playback as soon as a frame is ready. If the buffer runs dry, wait for this much video before resuming.'}>
+                        <SubtitleStyleSlider label={'Refill after a stall'} min={0.1} max={3} step={0.1}
+                            value={enhancedSettings.linuxRefillSeconds} formatValue={(n) => n.toFixed(1) + ' s'}
+                            onChange={(n) => setSetting('linuxRefillSeconds', Math.round(n * 10) / 10)} />
+                    </Row>
+                    <Row rowId={'linuxVideoShader'} label={'Video upscaling shader'} control={'wide'}
+                        description={'Real-time Anime4K GLSL shaders run on your GPU via libmpv. Great for 1080p anime.'}>
+                        <MultiselectMenu
+                            className={'multiselect'}
+                            portal={true}
+                            options={[
+                                { value: 'off', label: 'Off' },
+                                { value: 'anime4k-fast', label: 'Anime4K Fast (1080p Anime)' },
+                                { value: 'anime4k-hq', label: 'Anime4K HQ (1080p Anime)' },
+                            ]}
+                            value={enhancedSettings.videoShaderPreset}
+                            onSelect={(value) => setSetting('videoShaderPreset', value as VideoShaderPreset)}
+                        />
+                    </Row>
+                </Group>
+            )}
+
+            <Group title={t('ENHANCED_BUFFER_CACHE', { defaultValue: 'Buffer & RAM cache (MPV)' })}>
                 <Row
-                    rowId={'nuvioBufferEnabled'}
-                    label={t('NUVIO_BUFFER_ENABLED', { defaultValue: 'Custom RAM cache' })}
-                    description={t('NUVIO_BUFFER_ENABLED_DESC', { defaultValue: 'Buffer video ahead and behind directly in RAM for instant seeking and zero stutters' })}
+                    rowId={'enhancedBufferEnabled'}
+                    label={t('ENHANCED_BUFFER_ENABLED', { defaultValue: 'Custom RAM cache' })}
+                    description={t('ENHANCED_BUFFER_ENABLED_DESC', { defaultValue: 'Keep upcoming and recently played video in memory to reduce network requests when seeking.' })}
                 >
                     <Toggle
-                        aria-label={t('NUVIO_BUFFER_ENABLED', { defaultValue: 'Custom RAM cache' })}
+                        aria-label={t('ENHANCED_BUFFER_ENABLED', { defaultValue: 'Custom RAM cache' })}
                         checked={bufferCache.enabled}
                         onClick={() => updateBufferCache({ enabled: !bufferCache.enabled })}
                     />
                 </Row>
                 {(bufferCache.enabled || showBufferControls) && (
                     <React.Fragment>
-                        <Row rowId={'nuvioBufferPreset'} label={t('NUVIO_BUFFER_PRESET', { defaultValue: 'Cache preset' })} control={'wide'}>
+                        <Row rowId={'enhancedBufferPreset'} label={t('ENHANCED_BUFFER_PRESET', { defaultValue: 'Cache preset' })} control={'wide'}>
                             <MultiselectMenu
                                 className={'multiselect'}
                                 portal={true}
@@ -349,20 +384,20 @@ const Player = ({ profile }: Props) => {
                                     { value: 'balanced', label: 'Balanced (512 MB · 2m ahead)' },
                                     { value: 'high_ram', label: 'High RAM (1.5 GB · 5m ahead)' },
                                     { value: 'ultra_ram', label: 'Ultra RAM (3 GB · 10m ahead)' },
-                                    { value: 'rewind', label: t('NUVIO_BUFFER_PRESET_REWIND', { defaultValue: 'Rewind (8 GB · 5m ahead)' }) },
+                                    { value: 'rewind', label: t('ENHANCED_BUFFER_PRESET_REWIND', { defaultValue: 'Rewind (8 GB · 5m ahead)' }) },
                                     ...(bufferPreset === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
                                 ]}
                                 value={bufferPreset}
                                 onSelect={selectBufferPreset}
                             />
                         </Row>
-                        <Row
-                            rowId={'nuvioBufferStart'}
-                            label={t('NUVIO_BUFFER_START', { defaultValue: 'Start / rebuffer wait' })}
+                        {!('stremioLinux' in window) && <Row
+                            rowId={'enhancedBufferStart'}
+                            label={t('ENHANCED_BUFFER_START', { defaultValue: 'Start / rebuffer wait' })}
                             control={'wide'}
                         >
                             <SubtitleStyleSlider
-                                label={t('NUVIO_BUFFER_START', { defaultValue: 'Start / rebuffer wait' })}
+                                label={t('ENHANCED_BUFFER_START', { defaultValue: 'Start / rebuffer wait' })}
                                 min={0}
                                 max={30}
                                 step={1}
@@ -370,14 +405,14 @@ const Player = ({ profile }: Props) => {
                                 formatValue={formatSeconds}
                                 onChange={(startBufferSec) => updateBufferCache({ startBufferSec })}
                             />
-                        </Row>
+                        </Row>}
                         <Row
-                            rowId={'nuvioBufferMin'}
-                            label={t('NUVIO_BUFFER_MIN', { defaultValue: 'Min forward buffer' })}
+                            rowId={'enhancedBufferMin'}
+                            label={t('ENHANCED_BUFFER_MIN', { defaultValue: 'Min forward buffer' })}
                             control={'wide'}
                         >
                             <SubtitleStyleSlider
-                                label={t('NUVIO_BUFFER_MIN', { defaultValue: 'Min forward buffer' })}
+                                label={t('ENHANCED_BUFFER_MIN', { defaultValue: 'Min forward buffer' })}
                                 min={5}
                                 max={300}
                                 step={5}
@@ -390,12 +425,12 @@ const Player = ({ profile }: Props) => {
                             />
                         </Row>
                         <Row
-                            rowId={'nuvioBufferMax'}
-                            label={t('NUVIO_BUFFER_MAX', { defaultValue: 'Max forward buffer' })}
+                            rowId={'enhancedBufferMax'}
+                            label={t('ENHANCED_BUFFER_MAX', { defaultValue: 'Max forward buffer' })}
                             control={'wide'}
                         >
                             <SubtitleStyleSlider
-                                label={t('NUVIO_BUFFER_MAX', { defaultValue: 'Max forward buffer' })}
+                                label={t('ENHANCED_BUFFER_MAX', { defaultValue: 'Max forward buffer' })}
                                 min={15}
                                 max={900}
                                 step={15}
@@ -405,12 +440,12 @@ const Player = ({ profile }: Props) => {
                             />
                         </Row>
                         <Row
-                            rowId={'nuvioBufferBack'}
-                            label={t('NUVIO_BUFFER_BACK', { defaultValue: 'Backward buffer (rewind)' })}
+                            rowId={'enhancedBufferBack'}
+                            label={t('ENHANCED_BUFFER_BACK', { defaultValue: 'Backward buffer (rewind)' })}
                             control={'wide'}
                         >
                             <SubtitleStyleSlider
-                                label={t('NUVIO_BUFFER_BACK', { defaultValue: 'Backward buffer (rewind)' })}
+                                label={t('ENHANCED_BUFFER_BACK', { defaultValue: 'Backward buffer (rewind)' })}
                                 min={0}
                                 max={600}
                                 step={15}
@@ -420,12 +455,12 @@ const Player = ({ profile }: Props) => {
                             />
                         </Row>
                         <Row
-                            rowId={'nuvioBufferRam'}
-                            label={t('NUVIO_BUFFER_RAM', { defaultValue: 'Max RAM limit' })}
+                            rowId={'enhancedBufferRam'}
+                            label={t('ENHANCED_BUFFER_RAM', { defaultValue: 'Max RAM limit' })}
                             control={'wide'}
                         >
                             <SubtitleStyleSlider
-                                label={t('NUVIO_BUFFER_RAM', { defaultValue: 'Max RAM limit' })}
+                                label={t('ENHANCED_BUFFER_RAM', { defaultValue: 'Max RAM limit' })}
                                 min={128}
                                 max={MAX_BUFFER_RAM_MIB}
                                 step={128}
@@ -438,39 +473,39 @@ const Player = ({ profile }: Props) => {
                 )}
             </Group>
 
-            <Group title={t('NUVIO_INTERFACE_EFFECTS', { defaultValue: 'Player appearance & overlays' })}>
+            <Group title={t('ENHANCED_INTERFACE_EFFECTS', { defaultValue: 'Player appearance & overlays' })}>
                 <Row
-                    rowId={'nuvioPlayerAccentColor'}
-                    label={t('NUVIO_PLAYER_ACCENT_COLOR', { defaultValue: 'Player accent color' })}
+                    rowId={'enhancedPlayerAccentColor'}
+                    label={t('ENHANCED_PLAYER_ACCENT_COLOR', { defaultValue: 'Player accent color' })}
                     control={'wide'}
                 >
                     <ColorInput
                         className={'color-input'}
-                        value={nuvioSettings.playerAccentColor}
+                        value={enhancedSettings.playerAccentColor}
                         onChange={selectPlayerAccentColor}
                     />
                 </Row>
                 <Row
-                    rowId={'nuvioSeekbarGradientColor'}
-                    label={t('NUVIO_SEEKBAR_GRADIENT_COLOR', { defaultValue: 'Seekbar gradient end color' })}
-                    description={t('NUVIO_SEEKBAR_GRADIENT_COLOR_DESC', { defaultValue: 'The gradient starts with your player accent color.' })}
+                    rowId={'enhancedSeekbarGradientColor'}
+                    label={t('ENHANCED_SEEKBAR_GRADIENT_COLOR', { defaultValue: 'Seekbar gradient end color' })}
+                    description={t('ENHANCED_SEEKBAR_GRADIENT_COLOR_DESC', { defaultValue: 'The gradient starts with your player accent color.' })}
                     control={'wide'}
                 >
                     <ColorInput
                         className={'color-input'}
-                        value={nuvioSettings.seekbarGradientColor ?? nuvioSettings.playerAccentColor}
+                        value={enhancedSettings.seekbarGradientColor ?? enhancedSettings.playerAccentColor}
                         onChange={(color) => setSetting('seekbarGradientColor', color)}
                     />
                     <RowButton
-                        label={t('NUVIO_SEEKBAR_GRADIENT_AUTO', { defaultValue: 'Auto' })}
-                        disabled={nuvioSettings.seekbarGradientColor === null}
+                        label={t('ENHANCED_SEEKBAR_GRADIENT_AUTO', { defaultValue: 'Auto' })}
+                        disabled={enhancedSettings.seekbarGradientColor === null}
                         onClick={() => setSetting('seekbarGradientColor', null)}
                     />
                 </Row>
-                {renderToggleRow('nuvioAnimeFillerBadges', 'showAnimeFillerBadges', 'NUVIO_ANIME_FILLER_BADGES', 'Anime filler badges')}
-                {renderToggleRow('nuvioContentAdvisory', 'showContentAdvisory', 'NUVIO_CONTENT_ADVISORY', 'Content advisory overlay')}
-                {renderToggleRow('nuvioPlayPauseHud', 'showPlayPauseHud', 'NUVIO_PLAY_PAUSE_HUD', 'Show play and pause indicator')}
-                {renderToggleRow('nuvioLowEffects', 'lowEffects', 'NUVIO_LOW_EFFECTS', 'Reduce player effects')}
+                {renderToggleRow('enhancedAnimeFillerBadges', 'showAnimeFillerBadges', 'ENHANCED_ANIME_FILLER_BADGES', 'Anime filler badges')}
+                {renderToggleRow('enhancedContentAdvisory', 'showContentAdvisory', 'ENHANCED_CONTENT_ADVISORY', 'Content advisory overlay')}
+                {renderToggleRow('enhancedPlayPauseHud', 'showPlayPauseHud', 'ENHANCED_PLAY_PAUSE_HUD', 'Show play and pause indicator')}
+                {renderToggleRow('enhancedLowEffects', 'lowEffects', 'ENHANCED_LOW_EFFECTS', 'Reduce player effects')}
             </Group>
         </React.Fragment>
     );

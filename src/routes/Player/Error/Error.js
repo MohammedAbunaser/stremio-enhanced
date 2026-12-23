@@ -22,7 +22,7 @@ const Error = React.forwardRef(({ className, code, message, stream, onRetry }, r
         <div ref={ref} className={classNames(className, styles['error'])}>
             <div className={styles['error-label']} title={message}>{message}</div>
             {onRetry && <Button className={styles['playlist-button']} onClick={onRetry}>
-                {t('NUVIO_RETRY_PLAYBACK', { defaultValue: 'Retry playback' })}
+                {t('ENHANCED_RETRY_PLAYBACK', { defaultValue: 'Retry playback' })}
             </Button>}
             {
                 code === 2 ?

@@ -15,6 +15,7 @@ const { default: ShellOpenHandler } = require('./ShellOpenHandler');
 const { default: UpdaterBanner } = require('./UpdaterBanner');
 const { default: ShortcutsModal } = require('./ShortcutsModal');
 const { default: GamepadModal } = require('./GamepadModal');
+const { default: GamepadHintBar } = require('stremio/enhancements/gamepadFeedback/GamepadHintBar');
 const { default: ProfileSessionGate } = require('./ProfileSessionGate');
 const { default: useInterfaceScale } = require('./useInterfaceScale');
 const { changeInterfaceLanguage } = require('stremio/common/loadTranslation');
@@ -224,6 +225,7 @@ const App = () => {
                                     <ProfileSessionGate>
                                         <ProtectedRoutes />
                                     </ProfileSessionGate>
+                                    {gamepadSupportEnabled && <GamepadHintBar />}
                                 </DiscordProvider>
                             </FullscreenProvider>
                         </ShortcutsProvider>

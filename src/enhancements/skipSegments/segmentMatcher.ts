@@ -26,10 +26,10 @@ export type SkipAction = {
     targetSec: number;
 };
 
-const CACHE_STORAGE_KEY = 'stremio_nuvio_skip_cache_v5';
+const CACHE_STORAGE_KEY = 'stremio_enhanced_skip_cache_v5';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 200;
-export const MAL_CACHE_STORAGE_KEY = 'stremio_nuvio_mal_id_cache_v2';
+export const MAL_CACHE_STORAGE_KEY = 'stremio_enhanced_mal_id_cache_v2';
 const MAL_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_MAL_CACHE_ENTRIES = 500;
 const FETCH_TIMEOUT_MS = 4000;
@@ -410,7 +410,7 @@ export const snapSegmentsToChapters = (
     return sanitizeSkipSegments(snapped, durationSec);
 };
 
-const findPostCreditStartSec = (
+export const findPostCreditStartSec = (
     outroStartSec: number,
     outroEndSec: number,
     segments: SkipSegment[],

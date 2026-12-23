@@ -189,17 +189,17 @@ const ActionHud = ({ event }: Props) => {
     const label = (() => {
         switch (event.type) {
             case 'paused':
-                return t('NUVIO_PAUSED_LABEL', { defaultValue: 'Paused' });
+                return t('ENHANCED_PAUSED_LABEL', { defaultValue: 'Paused' });
             case 'playing':
-                return t('NUVIO_PLAYING_LABEL', { defaultValue: 'Playing' });
+                return t('ENHANCED_PLAYING_LABEL', { defaultValue: 'Playing' });
             case 'captions-on':
-                return t('NUVIO_HUD_SUBTITLES_ON', { defaultValue: 'Subtitles On' });
+                return t('ENHANCED_HUD_SUBTITLES_ON', { defaultValue: 'Subtitles On' });
             case 'captions-off':
-                return t('NUVIO_HUD_SUBTITLES_OFF', { defaultValue: 'Subtitles Off' });
+                return t('ENHANCED_HUD_SUBTITLES_OFF', { defaultValue: 'Subtitles Off' });
             case 'muted':
-                return t('NUVIO_HUD_MUTED', { defaultValue: 'Muted' });
+                return t('ENHANCED_HUD_MUTED', { defaultValue: 'Muted' });
             case 'unmuted':
-                return t('NUVIO_HUD_UNMUTED', { defaultValue: 'Unmuted' });
+                return t('ENHANCED_HUD_UNMUTED', { defaultValue: 'Unmuted' });
         }
     })();
 

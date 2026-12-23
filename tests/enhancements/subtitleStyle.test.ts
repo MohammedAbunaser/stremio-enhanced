@@ -105,12 +105,12 @@ describe('enhancements/subtitleStyle', () => {
         };
 
         assert.deepEqual(buildSubtitleCssVars(enabledStyle), {
-            '--nuvio-sub-font': 'Cairo, sans-serif',
-            '--nuvio-sub-font-ar': 'Cairo, sans-serif',
-            '--nuvio-sub-color': '#FFFF00',
-            '--nuvio-sub-bg': 'rgba(0, 0, 0, 0.5)',
-            '--nuvio-sub-shadow': '0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9)',
-            '--nuvio-sub-outline': '3px #112233',
+            '--enhanced-sub-font': 'Cairo, sans-serif',
+            '--enhanced-sub-font-ar': 'Cairo, sans-serif',
+            '--enhanced-sub-color': '#FFFF00',
+            '--enhanced-sub-bg': 'rgba(0, 0, 0, 0.5)',
+            '--enhanced-sub-shadow': '0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9)',
+            '--enhanced-sub-outline': '3px #112233',
         });
 
         const disabledStyle: SubtitleStyleSettings = {
@@ -121,12 +121,12 @@ describe('enhancements/subtitleStyle', () => {
         };
 
         assert.deepEqual(buildSubtitleCssVars(disabledStyle), {
-            '--nuvio-sub-font': 'Cairo, sans-serif',
-            '--nuvio-sub-font-ar': 'Tahoma, sans-serif',
-            '--nuvio-sub-color': '#FFFF00',
-            '--nuvio-sub-bg': 'rgba(0, 0, 0, 0.5)',
-            '--nuvio-sub-shadow': 'none',
-            '--nuvio-sub-outline': 'none',
+            '--enhanced-sub-font': 'Cairo, sans-serif',
+            '--enhanced-sub-font-ar': 'Tahoma, sans-serif',
+            '--enhanced-sub-color': '#FFFF00',
+            '--enhanced-sub-bg': 'rgba(0, 0, 0, 0.5)',
+            '--enhanced-sub-shadow': 'none',
+            '--enhanced-sub-outline': 'none',
         });
     });
 
@@ -221,12 +221,12 @@ describe('enhancements/subtitleStyle', () => {
 
         assert.deepEqual(recordedSize, [130]);
         assert.deepEqual(setProperties, {
-            '--nuvio-sub-font': 'Inter, sans-serif',
-            '--nuvio-sub-font-ar': 'Inter, sans-serif',
-            '--nuvio-sub-color': '#00FF00',
-            '--nuvio-sub-bg': 'rgba(0, 0, 0, 0.2)',
-            '--nuvio-sub-shadow': 'none',
-            '--nuvio-sub-outline': '2px #000000',
+            '--enhanced-sub-font': 'Inter, sans-serif',
+            '--enhanced-sub-font-ar': 'Inter, sans-serif',
+            '--enhanced-sub-color': '#00FF00',
+            '--enhanced-sub-bg': 'rgba(0, 0, 0, 0.2)',
+            '--enhanced-sub-shadow': 'none',
+            '--enhanced-sub-outline': '2px #000000',
         });
 
         assert.doesNotThrow(() => {
@@ -272,8 +272,8 @@ describe('enhancements/subtitleStyle', () => {
         applyCustomSubtitleStyle(mockVideo);
 
         assert.equal(videoSetterCalled, false);
-        assert.equal(setProperties['--nuvio-sub-font'], DEFAULT_SETTINGS.subtitleStyle.fontFamily);
-        assert.equal(setProperties['--nuvio-sub-bg'], '#00000000');
+        assert.equal(setProperties['--enhanced-sub-font'], DEFAULT_SETTINGS.subtitleStyle.fontFamily);
+        assert.equal(setProperties['--enhanced-sub-bg'], '#00000000');
 
         // Explicit default style copy or legacy rgba(0, 0, 0, 0) also does not clobber Stremio setters.
         applyCustomSubtitleStyle(mockVideo, { ...DEFAULT_SETTINGS.subtitleStyle });

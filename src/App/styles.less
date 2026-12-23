@@ -174,6 +174,51 @@ svg {
     animation-duration: 0.1s;
 }
 
+:global(html[data-input-mode="gamepad"]),
+:global(html[data-input-mode="gamepad"]) * {
+    cursor: none !important;
+}
+
+:global(html[data-input-mode="gamepad"]) {
+    *:focus,
+    *:focus-visible {
+        outline: none !important;
+    }
+
+    button:focus,
+    a:focus,
+    [role="button"]:focus,
+    [role="tab"]:focus,
+    [role="option"]:focus,
+    [tabindex]:focus {
+        background-color: color-mix(in srgb, var(--enhanced-accent, #ffffff) 12%, transparent);
+        box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--enhanced-accent, #ffffff) 60%, transparent);
+    }
+
+    a[class*="meta-item-link"]:focus,
+    [class*="meta-item-container"]:focus {
+        background-color: transparent !important;
+        box-shadow: none !important;
+        transform: none !important;
+    }
+
+    a[class*="meta-item-link"]:focus [class*="poster-container"],
+    [class*="meta-item-container"]:focus [class*="poster-container"],
+    [class*="poster"]:focus {
+        background-color: transparent;
+        transform: translateY(-3px) scale(1.025);
+        transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5), 0 0 0 2px color-mix(in srgb, var(--enhanced-accent, #ffffff) 82%, transparent);
+    }
+
+    input[type="range"]:focus,
+    select:focus,
+    input:focus,
+    textarea:focus {
+        box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--enhanced-accent, #ffffff) 70%, transparent);
+    }
+}
+
 html {
     zoom: var(--interface-scale);
     width: @html-width;

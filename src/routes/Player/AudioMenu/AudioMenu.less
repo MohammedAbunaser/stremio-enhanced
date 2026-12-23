@@ -76,4 +76,54 @@
             }
         }
     }
+
+    .settings-container {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        width: 14rem;
+        border-left: 1px solid rgba(255, 255, 255, 0.08);
+
+        .header {
+            flex: none;
+            padding: 1.5rem 1.25rem 1rem;
+            font-weight: 700;
+            color: var(--foreground-color-primary);
+        }
+
+        .settings-body {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            padding: 0 1.25rem 1.25rem;
+        }
+
+        .stepper {
+            width: 100%;
+        }
+
+        .reset-button {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 2.25rem;
+            border-radius: 0.55rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--foreground-color-primary);
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: background-color 140ms ease, opacity 140ms ease;
+
+            &:hover:not(:disabled) {
+                background: rgba(255, 255, 255, 0.14);
+            }
+
+            &:disabled,
+            &:global(.disabled) {
+                opacity: 0.4;
+                pointer-events: none;
+            }
+        }
+    }
 }

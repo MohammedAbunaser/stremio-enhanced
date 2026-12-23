@@ -35,7 +35,7 @@ const SubtitlesPreview = ({ settings }: Props) => {
             <div className={styles['layer']} style={{ bottom: `${settings.subtitlesOffset}%` }}>
                 <span className={styles['line']} style={lineStyle}>
                     {t('SETTINGS_SUBTITLES_PREVIEW_TEXT')}<br />
-                    <bdi lang="ar" dir="rtl" style={{ fontFamily: arabicFontFamily }}>{t('NUVIO_ARABIC_SUBTITLE_PREVIEW', { defaultValue: 'هذه معاينة للترجمة' })}</bdi>
+                    <bdi lang="ar" dir="rtl" style={{ fontFamily: arabicFontFamily }}>{t('ENHANCED_ARABIC_SUBTITLE_PREVIEW', { defaultValue: 'هذه معاينة للترجمة' })}</bdi>
                 </span>
             </div>
         </div>

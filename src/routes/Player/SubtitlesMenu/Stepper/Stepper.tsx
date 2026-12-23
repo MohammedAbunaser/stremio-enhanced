@@ -99,6 +99,14 @@ const Stepper = ({ className, label, value, unit, step, min, max, disabled, acce
         if (!accelerate || !hasRepeated.current) updateValue(step);
     }, [accelerate, step, updateValue]);
 
+    const onDecrementClick = useCallback((event: React.MouseEvent) => {
+        if (event.detail === 0 && !decreaseDisabled) updateValue(-step);
+    }, [decreaseDisabled, step, updateValue]);
+
+    const onIncrementClick = useCallback((event: React.MouseEvent) => {
+        if (event.detail === 0 && !increaseDisabled) updateValue(step);
+    }, [increaseDisabled, step, updateValue]);
+
     useEffect(() => {
         localValue.current = value;
     }, [value]);
@@ -114,6 +122,7 @@ const Stepper = ({ className, label, value, unit, step, min, max, disabled, acce
                     onMouseDown={onDecrementMouseDown}
                     onMouseUp={onDecrementMouseUp}
                     onMouseLeave={cancel}
+                    onClick={onDecrementClick}
                 >
                     <Icon className={styles['icon']} name={'remove'} />
                 </Button>
@@ -125,6 +134,7 @@ const Stepper = ({ className, label, value, unit, step, min, max, disabled, acce
                     onMouseDown={onIncrementMouseDown}
                     onMouseUp={onIncrementMouseUp}
                     onMouseLeave={cancel}
+                    onClick={onIncrementClick}
                 >
                     <Icon className={styles['icon']} name={'add'} />
                 </Button>

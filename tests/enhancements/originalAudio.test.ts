@@ -131,8 +131,8 @@ describe('enhancements/originalAudio', () => {
         setSeriesAudioOverride('tt1234567', 'eng');
         assert.equal(getSeriesAudioOverride('tt1234567'), 'eng');
 
-        memoryStorage.setItem('stremio_nuvio_orig_lang_cache_v1', '{broken-json');
-        memoryStorage.setItem('stremio_nuvio_series_audio_v1', '{broken-json');
+        memoryStorage.setItem('stremio_enhanced_orig_lang_cache_v1', '{broken-json');
+        memoryStorage.setItem('stremio_enhanced_series_audio_v1', '{broken-json');
         assert.equal(getSeriesAudioOverride('tt1234567'), null);
         assert.equal(resolveOriginalLanguage({ id: 'tt999', country: 'France' }), 'fre');
     });

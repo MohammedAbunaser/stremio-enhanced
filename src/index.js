@@ -1,3 +1,4 @@
+require("./linux")
 // Copyright (C) 2017-2023 Smart code 203358507
 
 if (typeof process.env.SENTRY_DSN === 'string') {

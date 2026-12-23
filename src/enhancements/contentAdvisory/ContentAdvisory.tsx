@@ -16,9 +16,9 @@ const DISPLAY_DURATION_MS = 6200;
 const FADE_OUT_DURATION_MS = 650;
 
 const SEVERITY_I18N: Record<AdvisorySeverity, { key: string; defaultValue: string }> = {
-    severe: { key: 'NUVIO_ADVISORY_SEVERITY_SEVERE', defaultValue: 'Severe' },
-    moderate: { key: 'NUVIO_ADVISORY_SEVERITY_MODERATE', defaultValue: 'Moderate' },
-    mild: { key: 'NUVIO_ADVISORY_SEVERITY_MILD', defaultValue: 'Mild' },
+    severe: { key: 'ENHANCED_ADVISORY_SEVERITY_SEVERE', defaultValue: 'Severe' },
+    moderate: { key: 'ENHANCED_ADVISORY_SEVERITY_MODERATE', defaultValue: 'Moderate' },
+    mild: { key: 'ENHANCED_ADVISORY_SEVERITY_MILD', defaultValue: 'Mild' },
 };
 
 const ContentAdvisory = ({ data, onExited }: ContentAdvisoryProps) => {
@@ -74,7 +74,7 @@ const ContentAdvisory = ({ data, onExited }: ContentAdvisoryProps) => {
     }
 
     const ratingLabel = data.rating
-        ? t('NUVIO_ADVISORY_RATED', { defaultValue: 'Rated {{rating}}', rating: data.rating })
+        ? t('ENHANCED_ADVISORY_RATED', { defaultValue: 'Rated {{rating}}', rating: data.rating })
         : null;
 
     return (

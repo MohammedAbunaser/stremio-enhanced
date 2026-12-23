@@ -88,7 +88,7 @@ test('ASS style changes preserve the selected captions and their timing', async 
     reply(requests[1], '1\n00:08:05,000 --> 00:08:08,000\nEpisode dialogue\n');
     await tick();
     assert.deepEqual(native.selections, [track.id, null]);
-    assert.equal(cueNodes.at(-1)?.style.fontFamily, 'var(--nuvio-sub-font)');
+    assert.equal(cueNodes.at(-1)?.style.fontFamily, 'var(--enhanced-sub-font)');
     assert.ok(selections.length > 0 && selections.every((id) => id === track.id));
     native.emit('subtitleClock', 546000);
     requests[2].resolve({ ok: false, status: 502 });

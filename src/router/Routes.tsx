@@ -1,11 +1,9 @@
 // Copyright (C) 2017-2025 Smart code 203358507
 
 import React from 'react';
-import { flushSync } from 'react-dom';
-import { Routes as RRoutes, Route as RRoute, useLocation, useNavigate, useNavigationType, matchPath } from 'react-router';
+import { Routes as RRoutes, Route as RRoute, useLocation, useNavigate, matchPath } from 'react-router';
 import type { Location } from 'react-router';
 import { useProfile } from 'stremio/common';
-import { supportsViewTransitions } from 'stremio/common/Platform/device';
 import routerPaths from './routerPaths';
 import Route from './Route';
 
@@ -48,7 +46,6 @@ const getNextViews = (currentViews: (CachedView | null)[], location: Location) =
 const Routes = () => {
     const location = useLocation();
     const navigate = useNavigate();
-    const navigationType = useNavigationType();
     const profile = useProfile();
     const previousAuthRef = React.useRef(profile.auth);
     const [views, setViews] = React.useState<(CachedView | null)[]>(() => getNextViews([], location));
@@ -76,21 +73,8 @@ const Routes = () => {
     }, [location.pathname, profile.auth]);
 
     React.useLayoutEffect(() => {
-        const updateViews = () => setViews((currentViews) => getNextViews(currentViews, location));
-
-        if (
-            navigationType === 'PUSH' &&
-            supportsViewTransitions &&
-            typeof document.startViewTransition === 'function' &&
-            !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ) {
-            const transition = document.startViewTransition(() => flushSync(updateViews));
-            transition.ready.catch(() => undefined);
-            transition.finished.catch(() => undefined);
-        } else {
-            updateViews();
-        }
-    }, [location, navigationType]);
+        setViews((currentViews) => getNextViews(currentViews, location));
+    }, [location]);
 
     const visibleViews = views.filter((view): view is CachedView => view !== null);
 

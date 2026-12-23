@@ -19,7 +19,7 @@ const LoadingSources = () => {
     const { t } = useTranslation();
     return (
         <div className={styles['loading']} role="status">
-            {t('NUVIO_LOADING_SOURCES', { defaultValue: 'Loading sources…' })}
+            {t('ENHANCED_LOADING_SOURCES', { defaultValue: 'Loading sources…' })}
         </div>
     );
 };
@@ -46,7 +46,7 @@ const SourceList = withCoreSuspender(({ type, id, videoId, onSelectSource }: Pro
 
 const SourcePicker = (props: Props) => {
     const { t } = useTranslation();
-    const title = t('NUVIO_CHANGE_SOURCE', { defaultValue: 'Change source' });
+    const title = t('ENHANCED_CHANGE_SOURCE', { defaultValue: 'Change source' });
     return (
         <ModalDialog
             title={title}

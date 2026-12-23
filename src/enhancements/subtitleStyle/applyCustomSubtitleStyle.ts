@@ -59,14 +59,14 @@ export const isDefaultSubtitleStyle = (style: SubtitleStyleSettings): boolean =>
 );
 
 export const buildSubtitleCssVars = (style: SubtitleStyleSettings): Record<string, string> => ({
-    '--nuvio-sub-font': style.fontFamily,
-    '--nuvio-sub-font-ar': subtitleFontForLanguage(style, 'ara'),
-    '--nuvio-sub-color': style.textColor,
-    '--nuvio-sub-bg': style.backgroundColor,
-    '--nuvio-sub-shadow': style.shadowEnabled ? (style.shadowBlur !== undefined || style.shadowOffset !== undefined || style.shadowColor
+    '--enhanced-sub-font': style.fontFamily,
+    '--enhanced-sub-font-ar': subtitleFontForLanguage(style, 'ara'),
+    '--enhanced-sub-color': style.textColor,
+    '--enhanced-sub-bg': style.backgroundColor,
+    '--enhanced-sub-shadow': style.shadowEnabled ? (style.shadowBlur !== undefined || style.shadowOffset !== undefined || style.shadowColor
         ? `0 ${style.shadowOffset ?? 2}px ${style.shadowBlur ?? 6}px ${style.shadowColor ?? '#000000d9'}`
         : DEFAULT_SUBTITLE_SHADOW) : 'none',
-    '--nuvio-sub-outline': style.outlineEnabled ? `${style.outlineWidth}px ${style.outlineColor}` : 'none',
+    '--enhanced-sub-outline': style.outlineEnabled ? `${style.outlineWidth}px ${style.outlineColor}` : 'none',
 });
 
 export type PreviewStremioSettings = {
@@ -78,15 +78,15 @@ export type PreviewStremioSettings = {
 };
 
 export const buildSubtitlePreviewStyle = (
-    nuvioStyle: SubtitleStyleSettings,
+    enhancedStyle: SubtitleStyleSettings,
     stremioSettings: PreviewStremioSettings
 ): { lineStyle: CSSProperties; arabicFontFamily: string } => {
-    const cssVars = buildSubtitleCssVars(nuvioStyle);
+    const cssVars = buildSubtitleCssVars(enhancedStyle);
     return {
         lineStyle: {
-            fontFamily: cssVars['--nuvio-sub-font'],
-            textShadow: cssVars['--nuvio-sub-shadow'],
-            WebkitTextStroke: cssVars['--nuvio-sub-outline'],
+            fontFamily: cssVars['--enhanced-sub-font'],
+            textShadow: cssVars['--enhanced-sub-shadow'],
+            WebkitTextStroke: cssVars['--enhanced-sub-outline'],
             paintOrder: 'stroke fill',
             '--size': Math.floor(stremioSettings.subtitlesSize / 25),
             '--outline': stremioSettings.subtitlesOutlineColor,
@@ -94,7 +94,7 @@ export const buildSubtitlePreviewStyle = (
             backgroundColor: stremioSettings.subtitlesBackgroundColor,
             fontWeight: stremioSettings.subtitlesBold ? 'bold' : 'normal',
         } as CSSProperties,
-        arabicFontFamily: cssVars['--nuvio-sub-font-ar'],
+        arabicFontFamily: cssVars['--enhanced-sub-font-ar'],
     };
 };
 
@@ -202,7 +202,7 @@ export const applyCustomSubtitleStyle = (
 
     if (typeof document !== 'undefined' && document.documentElement?.style?.setProperty) {
         void loadImportedSubtitleFont(resolvedStyle.fontFamily).catch(() => undefined);
-        const arabicFont = cssVars['--nuvio-sub-font-ar'];
+        const arabicFont = cssVars['--enhanced-sub-font-ar'];
         if (arabicFont !== resolvedStyle.fontFamily) void loadImportedSubtitleFont(arabicFont).catch(() => undefined);
         for (const [name, value] of Object.entries(cssVars)) {
             document.documentElement.style.setProperty(name, value);

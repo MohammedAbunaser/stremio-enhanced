@@ -21,6 +21,7 @@ const Slider = ({ className, value, buffered, hoverValue, timedMarkers, minimumV
     const onSlideRef = useLiveRef(onSlide);
     const onCompleteRef = useLiveRef(onComplete);
     const sliderContainerRef = React.useRef(null);
+    const dragRectRef = React.useRef(null);
     const routeFocused = useRouteFocused();
     const [requestThumbAnimation, cancelThumbAnimation] = useAnimationFrame();
     const calculateValueForMouseX = React.useCallback((mouseX) => {
@@ -28,13 +29,18 @@ const Slider = ({ className, value, buffered, hoverValue, timedMarkers, minimumV
             return 0;
         }
 
-        const { x: sliderX, width: sliderWidth } = sliderContainerRef.current.getBoundingClientRect();
+        const rect = dragRectRef.current || sliderContainerRef.current.getBoundingClientRect();
+        const { x: sliderX, width: sliderWidth } = rect;
+        if (sliderWidth <= 0) {
+            return minimumValueRef.current;
+        }
         const thumbStart = Math.min(Math.max(mouseX - sliderX, 0), sliderWidth);
         const value = (thumbStart / sliderWidth) * (maximumValueRef.current - minimumValueRef.current) + minimumValueRef.current;
         const normalizedValue = stepValueRef.current ? parseFloat((Math.round(value / stepValueRef.current) * stepValueRef.current).toFixed(2)) : value;
         return normalizedValue;
     }, []);
     const retainThumb = React.useCallback(() => {
+        dragRectRef.current = sliderContainerRef.current ? sliderContainerRef.current.getBoundingClientRect() : null;
         window.addEventListener('blur', onBlur);
         window.addEventListener('mouseup', onMouseUp);
         window.addEventListener('touchend', onTouchEnd);
@@ -44,6 +50,7 @@ const Slider = ({ className, value, buffered, hoverValue, timedMarkers, minimumV
     }, []);
     const releaseThumb = React.useCallback(() => {
         cancelThumbAnimation();
+        dragRectRef.current = null;
         window.removeEventListener('blur', onBlur);
         window.removeEventListener('mouseup', onMouseUp);
         window.removeEventListener('touchend', onTouchEnd);
@@ -169,17 +176,20 @@ const Slider = ({ className, value, buffered, hoverValue, timedMarkers, minimumV
                 <div className={classnames(styles['track'], { [styles['audio-boost']]: audioBoost })} />
             </div>
             <div className={styles['layer']}>
-                <div className={styles['track-before']} style={{ width: `calc(100% * ${bufferedPosition})` }} />
+                <div className={styles['track-before']} style={{ transform: `scaleX(${bufferedPosition})` }} />
             </div>
             {!disabled && Number.isFinite(hoverValue) && hoverValue > currentValue &&
                 <div className={styles['layer']} aria-hidden="true">
-                    <div className={styles['hover-track']} style={{ width: `${toPosition(hoverValue) * 100}%` }} />
+                    <div className={styles['hover-track']} style={{ transform: `scaleX(${toPosition(hoverValue)})` }} />
                 </div>
             }
             <div className={styles['layer']}>
                 <div
                     className={classnames(styles['track-after'], { [styles['audio-boost']]: audioBoost })}
-                    style={{ '--mask-width': `calc(${thumbPosition.toFixed(3)} * 100%)` }}
+                    style={{
+                        '--mask-width': `${(thumbPosition * 100).toFixed(4)}%`,
+                        '--progress': thumbPosition,
+                    }}
                 />
             </div>
             {
@@ -204,7 +214,7 @@ const Slider = ({ className, value, buffered, hoverValue, timedMarkers, minimumV
                 </div>
             }
             <div className={classnames(styles['layer'], styles['thumb-layer'])}>
-                <div className={styles['thumb']} style={{ marginLeft: `calc(100% * ${thumbPosition.toFixed(3)})` }} />
+                <div className={styles['thumb']} style={{ left: `${(thumbPosition * 100).toFixed(4)}%` }} />
             </div>
         </div>
     );

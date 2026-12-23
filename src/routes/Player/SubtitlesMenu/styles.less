@@ -1,11 +1,170 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
 .subtitles-menu-container {
-    height: min(30.5rem, calc(100vh - 14rem));
+    height: min(33.5rem, calc(100vh - 11rem));
     max-height: 100%;
     display: flex;
-    flex-direction: row;
+    flex-direction: column;
     overflow: hidden !important;
+
+    .slot-bar {
+        flex: none;
+        display: flex;
+        flex-direction: row;
+        align-items: stretch;
+        gap: 0.55rem;
+        padding: 0.7rem 0.9rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.025);
+    }
+
+    .slot-tab {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.7rem;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.7rem;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        background: rgba(255, 255, 255, 0.03);
+        transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.07);
+            border-color: rgba(255, 255, 255, 0.14);
+        }
+
+        &.active {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.24);
+        }
+
+        &.slot-tab-dual.active {
+            background: rgba(56, 189, 248, 0.14);
+            border-color: rgba(56, 189, 248, 0.42);
+        }
+
+        &.slot-tab-dual.has-track:not(.active) {
+            border-color: rgba(56, 189, 248, 0.22);
+        }
+    }
+
+    .slot-badge-primary,
+    .slot-badge-dual {
+        flex: none;
+        width: 1.55rem;
+        height: 1.55rem;
+        border-radius: 0.48rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.78rem;
+        font-weight: 700;
+    }
+
+    .slot-badge-primary {
+        color: #0b0c12;
+        background: var(--enhanced-accent, #ffffff);
+    }
+
+    .slot-badge-dual {
+        color: #05202e;
+        background: #38bdf8;
+    }
+
+    .slot-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        text-align: left;
+    }
+
+    .slot-title {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.74rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.62);
+    }
+
+    .slot-summary {
+        font-size: 0.88rem;
+        font-weight: 500;
+        color: var(--foreground-color-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .slot-loading-dot {
+        display: inline-block;
+        width: 0.42rem;
+        height: 0.42rem;
+        border-radius: 50%;
+        background: #38bdf8;
+        animation: dual-slot-pulse 1s ease-in-out infinite;
+    }
+
+    .slot-clear-button {
+        flex: none;
+        width: 1.6rem;
+        height: 1.6rem;
+        border-radius: 0.45rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.78rem;
+        color: rgba(255, 255, 255, 0.62);
+        background: rgba(255, 255, 255, 0.06);
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease;
+
+        &:hover,
+        &:focus-visible {
+            color: #ffffff;
+            background: rgba(239, 68, 68, 0.35);
+            outline: none;
+        }
+    }
+
+    .slot-swap-button {
+        flex: none;
+        width: 2.35rem;
+        border-radius: 0.7rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.05rem;
+        color: rgba(255, 255, 255, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.04);
+        transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+
+        &:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.11);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        &:disabled {
+            opacity: 0.28;
+            pointer-events: none;
+        }
+    }
+
+    .menu-columns {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: row;
+        overflow: hidden;
+    }
 
     .languages-container, .variants-container, .subtitles-settings-container {
         flex: none;
@@ -17,11 +176,23 @@
         .languages-header, .variants-header, .settings-header {
             flex: none;
             align-self: stretch;
-            padding: 1.15rem 1.25rem 0.75rem;
-            font-size: 0.85rem;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding: 0.95rem 1.25rem 0.65rem;
+            font-size: 0.84rem;
             font-weight: 600;
             letter-spacing: 0.01em;
             color: rgba(255, 255, 255, 0.65);
+        }
+
+        .variants-hint {
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: rgba(125, 211, 252, 0.78);
+            white-space: nowrap;
         }
 
         .languages-list, .variants-list {
@@ -39,9 +210,9 @@
                 display: flex;
                 flex-direction: row;
                 align-items: center;
-                height: 2.85rem;
-                padding: 0 0.95rem;
-                margin-bottom: 0.25rem;
+                height: 2.75rem;
+                padding: 0 0.85rem;
+                margin-bottom: 0.22rem;
                 border-radius: 0.65rem;
                 border: 1px solid transparent;
                 transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
@@ -57,9 +228,14 @@
                     border-color: rgba(255, 255, 255, 0.12);
                 }
 
+                &.dual-selected {
+                    background-color: rgba(56, 189, 248, 0.14);
+                    border-color: rgba(56, 189, 248, 0.34);
+                }
+
                 .language-label {
                     flex: 1;
-                    font-size: 0.94rem;
+                    font-size: 0.92rem;
                     font-weight: 500;
                     color: var(--foreground-color-primary);
                     text-wrap: nowrap;
@@ -67,14 +243,50 @@
                     overflow: hidden;
                 }
 
+                .language-indicators {
+                    flex: none;
+                    display: flex;
+                    flex-direction: row;
+                    align-items: center;
+                    gap: 0.3rem;
+                    margin-left: 0.5rem;
+                }
+
+                .lang-pill-primary,
+                .lang-pill-dual {
+                    width: 1.2rem;
+                    height: 1.2rem;
+                    border-radius: 999px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 0.68rem;
+                    font-weight: 700;
+                }
+
+                .lang-pill-primary {
+                    color: #0b0c12;
+                    background-color: var(--enhanced-accent, #ffffff);
+                }
+
+                .lang-pill-dual {
+                    color: #05202e;
+                    background-color: #38bdf8;
+                }
+
                 .icon {
                     flex: none;
                     width: 0.45rem;
                     height: 0.45rem;
                     border-radius: 100%;
-                    margin-left: 0.75rem;
-                    background-color: var(--nuvio-accent, #ffffff);
-                    box-shadow: 0 0 8px color-mix(in srgb, var(--nuvio-accent, #ffffff) 65%, transparent);
+                    margin-left: 0.6rem;
+                    background-color: var(--enhanced-accent, #ffffff);
+                    box-shadow: 0 0 8px color-mix(in srgb, var(--enhanced-accent, #ffffff) 65%, transparent);
+
+                    &.dual-icon {
+                        background-color: #38bdf8;
+                        box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+                    }
                 }
             }
         }
@@ -86,9 +298,9 @@
     }
 
     .variants-container {
-        width: 22.5rem;
-        min-width: 19rem;
-        max-width: 25rem;
+        width: 23rem;
+        min-width: 19.5rem;
+        max-width: 26rem;
         border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
 
         .no-variants-container {
@@ -100,6 +312,7 @@
                 font-size: 0.88rem;
                 font-weight: 400;
                 color: rgba(255, 255, 255, 0.55);
+                line-height: 1.45;
             }
         }
     }
@@ -140,6 +353,24 @@
             gap: 0.45rem;
         }
 
+        .dual-status-row {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 0.45rem;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: #7dd3fc;
+        }
+
+        .dual-status-dot {
+            flex: none;
+            width: 0.42rem;
+            height: 0.42rem;
+            border-radius: 50%;
+            background: #38bdf8;
+        }
+
         .button-container {
             flex: none;
             overflow: visible;
@@ -169,7 +400,7 @@
             overflow: visible;
             font-size: 0.76rem;
             color: rgba(255, 255, 255, 0.62);
-            line-height: 1.3;
+            line-height: 1.35;
         }
 
         .stepper {
@@ -180,9 +411,24 @@
     }
 }
 
+@keyframes dual-slot-pulse {
+    0%, 100% {
+        opacity: 0.35;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .subtitles-menu-container .slot-tab,
+    .subtitles-menu-container .slot-swap-button,
     .subtitles-menu-container .languages-list .language-option,
     .subtitles-menu-container .subtitles-settings-container .button-container {
         transition: none;
+    }
+
+    .subtitles-menu-container .slot-loading-dot {
+        animation: none;
     }
 }

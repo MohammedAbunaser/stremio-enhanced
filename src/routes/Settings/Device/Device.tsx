@@ -20,13 +20,13 @@ const Device = ({ profile }: Props) => {
     const discord = useDiscord();
     const toast = useToast();
     const { videoAdapters, videoAdapter, activeVideoAdapter } = shell.state;
-    const automaticGpu = t('NUVIO_VIDEO_GPU_AUTO', { defaultValue: 'Automatic' });
+    const automaticGpu = t('ENHANCED_VIDEO_GPU_AUTO', { defaultValue: 'Automatic' });
     const gpuOptions = [{ label: automaticGpu, value: '' }, ...videoAdapters.map((name) => ({ label: name, value: name }))];
 
     useEffect(() => {
         const onVideoAdapterSelected = ({ error }: { error: boolean }) => {
             if (error) {
-                toast.show({ type: 'error', title: t('NUVIO_VIDEO_GPU_SAVE_ERROR', { defaultValue: 'Could not save the video GPU preference' }), timeout: 4000 });
+                toast.show({ type: 'error', title: t('ENHANCED_VIDEO_GPU_SAVE_ERROR', { defaultValue: 'Could not save the video GPU preference' }), timeout: 4000 });
             }
         };
         shell.on('video-adapter-selected', onVideoAdapterSelected);
@@ -67,10 +67,10 @@ const Device = ({ profile }: Props) => {
                 {videoAdapters.length > 1 &&
                     <Row
                         rowId={'videoGpu'}
-                        label={t('NUVIO_VIDEO_GPU', { defaultValue: 'Video GPU' })}
+                        label={t('ENHANCED_VIDEO_GPU', { defaultValue: 'Video GPU' })}
                         description={videoAdapter !== activeVideoAdapter
-                            ? t('NUVIO_VIDEO_GPU_RESTART', { defaultValue: 'Quit Stremio_Enhanced from the tray and reopen it to apply this choice.' })
-                            : t('NUVIO_VIDEO_GPU_DESC', { defaultValue: 'Choose the GPU used for rendering and hardware decoding.' })}
+                            ? t('ENHANCED_VIDEO_GPU_RESTART', { defaultValue: 'Quit Stremio_Enhanced from the tray and reopen it to apply this choice.' })
+                            : t('ENHANCED_VIDEO_GPU_DESC', { defaultValue: 'Choose the GPU used for rendering and hardware decoding.' })}
                         control={'wide'}
                     >
                         <MultiselectMenu

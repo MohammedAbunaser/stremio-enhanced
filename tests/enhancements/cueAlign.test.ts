@@ -7,6 +7,7 @@ import {
     createSubtitleSyncService,
     decodeSubtitleBytes,
     parseSubtitleCues,
+    verifyCrossEpisodeAlignment,
 } from '../../tools/subtitleSync.mjs';
 
 type Cue = { startMs: number; endMs: number };
@@ -254,5 +255,260 @@ describe('enhancements/subtitleSync/cueAlign', () => {
         assert.equal(synced.ok, true);
         assert.equal(synced.source, 'embedded');
         assert.ok(Math.abs(synced.offsetMs - 1500) <= 50, `expected +1500ms offset, got ${synced.offsetMs}`);
+    });
+
+    it('verifyCrossEpisodeAlignment accepts 10-minute embedded reference for a 24-minute episode', () => {
+        const fullEpisode = buildSyntheticCues(320, 0, 1).filter((cue) => cue.startMs <= 1_440_000);
+        // Ensure we actually span a full ~24-minute episode
+        const maxStart = fullEpisode.at(-1)!.startMs;
+        const scaledEpisode = fullEpisode.map((cue) => ({
+            startMs: Math.round((cue.startMs / maxStart) * 1_440_000),
+            endMs: Math.round((cue.endMs / maxStart) * 1_440_000),
+        }));
+        const reference = scaledEpisode.filter((cue) => cue.startMs <= 595_000);
+        const offsetMs = 2500;
+        const target = scaledEpisode.map((cue) => ({
+            startMs: cue.startMs - offsetMs,
+            endMs: cue.endMs - offsetMs,
+        }));
+
+        const result = alignCues(reference, target);
+        assert.ok(Math.abs(result.offsetMs - offsetMs) <= 100, `expected ~${offsetMs}ms, got ${result.offsetMs}`);
+        assert.equal(verifyCrossEpisodeAlignment(reference, target, result), true);
+    });
+
+    it('verifyCrossEpisodeAlignment rejects opening-only match on different episodes', () => {
+        const opening = buildSyntheticCues(30, 0, 1).map((cue, idx) => ({
+            startMs: 5_000 + idx * 2_800,
+            endMs: 6_500 + idx * 2_800,
+        }));
+        const episodeA = [
+            ...opening,
+            ...Array.from({ length: 120 }, (_, idx) => ({
+                startMs: 95_000 + idx * 4_100,
+                endMs: 96_500 + idx * 4_100,
+            })),
+        ];
+        const episodeB = [
+            ...opening,
+            ...Array.from({ length: 120 }, (_, idx) => ({
+                startMs: 96_700 + idx * 5_300,
+                endMs: 98_000 + idx * 5_300,
+            })),
+        ];
+
+        assert.equal(verifyCrossEpisodeAlignment(episodeA, episodeB, { offsetMs: 0, scale: 1, confidence: 0.9 }), false);
+        assert.equal(verifyCrossEpisodeAlignment(opening, episodeB, { offsetMs: 0, scale: 1, confidence: 1 }), false);
+    });
+
+    it('verifyCrossEpisodeAlignment handles unsorted cues like ASS files with OP/ED lines at the end', () => {
+        const ordered = buildSyntheticCues(120, 0, 1);
+        const offsetMs = 1200;
+        const orderedTarget = ordered.map((cue) => ({
+            startMs: cue.startMs - offsetMs,
+            endMs: cue.endMs - offsetMs,
+        }));
+        // Move early OP cues to the end to simulate unsorted ASS Dialogue order
+        const unsortedRef = [...ordered.slice(15), ...ordered.slice(0, 15)];
+        const unsortedTarget = [...orderedTarget.slice(25), ...orderedTarget.slice(0, 25)];
+
+        const result = alignCues(unsortedRef, unsortedTarget);
+        assert.equal(verifyCrossEpisodeAlignment(unsortedRef, unsortedTarget, result), true);
+    });
+
+    it('verifyCrossEpisodeAlignment tolerates 1 mismatched window (e.g. OP/signs) while still rejecting opening-only', () => {
+        const ref = buildSyntheticCues(90, 0, 1);
+        const start = ref[0].startMs;
+        const span = ref.at(-1)!.startMs - start;
+        const firstThirdEnd = start + span / 3;
+        // Scramble only window 0 (simulating OP/signs present in only one language),
+        // keeping windows 1 and 2 tightly matched.
+        const target = ref.map((cue, idx) => (
+            cue.startMs <= firstThirdEnd
+                ? { startMs: cue.startMs + 2500 + (idx % 2 === 0 ? 1200 : -1100), endMs: cue.endMs + 2500 }
+                : { startMs: cue.startMs - 800, endMs: cue.endMs - 800 }
+        ));
+        const res = alignCues(ref, target);
+        assert.ok(Math.abs(res.offsetMs - 800) <= 100);
+        assert.equal(verifyCrossEpisodeAlignment(ref, target, res), true);
+
+        // Opening-only match (only window 0 matches) must still be rejected.
+        const onlyOpeningTarget = ref.map((cue, idx) => (
+            cue.startMs <= firstThirdEnd
+                ? { startMs: cue.startMs, endMs: cue.endMs }
+                : { startMs: cue.startMs + 4000 + idx * 17, endMs: cue.endMs + 4000 + idx * 17 }
+        ));
+        assert.equal(
+            verifyCrossEpisodeAlignment(ref, onlyOpeningTarget, { offsetMs: 0, scale: 1, confidence: 0.8 }),
+            false
+        );
+    });
+
+    it('syncWithAudio handles negative offsets from ffsubsync logs and passes --skip-infer-framerate-ratio', async () => {
+        const calls: Array<{ cmd: string; args: string[] }> = [];
+        const cues: Cue[] = Array.from({ length: 16 }, (_, i) => ({
+            startMs: 2000 + i * 5000,
+            endMs: 3500 + i * 5000,
+        }));
+        const execFileImpl = async (cmd: string, args: string[]) => {
+            calls.push({ cmd, args });
+            if (args.includes('--help')) {
+                return { stdout: '--skip-sync-on-low-quality --max-duration-seconds', stderr: '' };
+            }
+            if (cmd.includes('ffmpeg')) {
+                return { stdout: '', stderr: '' };
+            }
+            // Simulate ffsubsync logging a negative offset (-8.000s) where early cues get dropped in out.srt
+            return {
+                stdout: '',
+                stderr: 'INFO offset seconds: -8.000\nINFO framerate scale factor: 1.000\n',
+            };
+        };
+
+        const service = createSubtitleSyncService({
+            ffmpegPath: '/usr/bin/ffmpeg',
+            ffprobePath: '/usr/bin/ffprobe',
+            execFileImpl: execFileImpl as unknown as typeof import('node:child_process').execFile,
+            existsSyncImpl: () => true,
+        });
+
+        const res = await service.syncWithAudio('http://127.0.0.1:11470/ep.mkv', cues);
+        assert.equal(res.ok, true);
+        assert.equal(res.source, 'audio');
+        assert.equal(res.offsetMs, -8000);
+        assert.equal(res.scale, 1);
+
+        const syncCall = calls.find((c) => !c.args.includes('--help') && !c.cmd.includes('ffmpeg'));
+        assert.ok(syncCall, 'expected ffsubsync call');
+        assert.ok(syncCall.args.includes('--no-fix-framerate'), 'expected --no-fix-framerate flag');
+        assert.ok(syncCall.args.includes('--skip-infer-framerate-ratio'), 'expected --skip-infer-framerate-ratio flag');
+        assert.ok(syncCall.args.includes('--max-offset-seconds'));
+        assert.equal(syncCall.args[syncCall.args.indexOf('--max-offset-seconds') + 1], '60');
+    });
+
+    it('syncWithAudio skips the first 3 minutes on long episodes (>= 15 min) and locks framerate', async () => {
+        const calls: Array<{ cmd: string; args: string[] }> = [];
+        const cues: Cue[] = Array.from({ length: 120 }, (_, i) => ({
+            startMs: 5000 + i * 12_000,
+            endMs: 7500 + i * 12_000,
+        }));
+        const execFileImpl = async (cmd: string, args: string[]) => {
+            calls.push({ cmd, args });
+            if (args.includes('--help')) {
+                return { stdout: '--skip-sync-on-low-quality --max-duration-seconds', stderr: '' };
+            }
+            if (cmd.includes('ffmpeg')) {
+                return { stdout: '', stderr: '' };
+            }
+            return {
+                stdout: '',
+                stderr: 'INFO score: 19644.000\nINFO offset seconds: 5.970\nINFO framerate scale factor: 1.000\n',
+            };
+        };
+
+        const service = createSubtitleSyncService({
+            ffmpegPath: '/usr/bin/ffmpeg',
+            ffprobePath: '/usr/bin/ffprobe',
+            execFileImpl: execFileImpl as unknown as typeof import('node:child_process').execFile,
+            existsSyncImpl: () => true,
+        });
+
+        const res = await service.syncWithAudio('http://127.0.0.1:11470/conan.mkv', cues);
+        assert.equal(res.ok, true);
+        assert.equal(res.source, 'audio');
+        assert.equal(res.offsetMs, 5970);
+        assert.equal(res.scale, 1);
+
+        const ffmpegCall = calls.find((c) => c.cmd.includes('ffmpeg'));
+        assert.ok(ffmpegCall, 'expected ffmpeg call');
+        const ssIdx = ffmpegCall.args.indexOf('-ss');
+        const iIdx = ffmpegCall.args.indexOf('-i');
+        assert.ok(ssIdx >= 0 && ssIdx < iIdx, 'expected -ss before -i for fast HTTP range seek');
+        assert.equal(ffmpegCall.args[ssIdx + 1], '180');
+        assert.equal(ffmpegCall.args[ffmpegCall.args.indexOf('-t') + 1], '360');
+
+        const syncCall = calls.find((c) => !c.args.includes('--help') && !c.cmd.includes('ffmpeg'));
+        assert.ok(syncCall, 'expected ffsubsync call');
+        assert.equal(syncCall.args[syncCall.args.indexOf('--max-duration-seconds') + 1], '360');
+        assert.ok(syncCall.args.includes('--no-fix-framerate'), 'expected --no-fix-framerate flag');
+    });
+
+    it('syncWithAudio rejects wrong-episode subtitle when split-half offsets disagree', async () => {
+        const cues: Cue[] = Array.from({ length: 120 }, (_, i) => ({
+            startMs: 5000 + i * 12_000,
+            endMs: 7500 + i * 12_000,
+        }));
+        const execFileImpl = async (cmd: string, args: string[]) => {
+            if (args.includes('--help')) {
+                return { stdout: '--skip-sync-on-low-quality --max-duration-seconds', stderr: '' };
+            }
+            if (cmd.includes('ffmpeg')) {
+                return { stdout: '', stderr: '' };
+            }
+            const wavArg = args[0] ?? '';
+            if (wavArg.endsWith('h1.wav')) {
+                return { stdout: '', stderr: 'INFO score: 10242.000\nINFO offset seconds: -50.120\nINFO framerate scale factor: 1.000\n' };
+            }
+            if (wavArg.endsWith('h2.wav')) {
+                return { stdout: '', stderr: 'INFO score: 7462.000\nINFO offset seconds: -4.430\nINFO framerate scale factor: 1.000\n' };
+            }
+            return { stdout: '', stderr: 'INFO score: 15958.000\nINFO offset seconds: -45.370\nINFO framerate scale factor: 1.000\n' };
+        };
+
+        const service = createSubtitleSyncService({
+            ffmpegPath: '/usr/bin/ffmpeg',
+            ffprobePath: '/usr/bin/ffprobe',
+            execFileImpl: execFileImpl as unknown as typeof import('node:child_process').execFile,
+            existsSyncImpl: () => true,
+        });
+
+        const res = await service.syncWithAudio('http://127.0.0.1:11470/conan-416.mkv', cues);
+        assert.equal(res.ok, false);
+        assert.equal(res.reason, 'low_confidence');
+        assert.match(String(res.detail), /split_mismatch/);
+    });
+
+    it('syncWithAudio retries once with --vad auditok on low-quality alignment', async () => {
+        const syncArgs: string[][] = [];
+        const cues: Cue[] = Array.from({ length: 16 }, (_, i) => ({
+            startMs: 10_000 + i * 5000,
+            endMs: 11_500 + i * 5000,
+        }));
+        const execFileImpl = async (cmd: string, args: string[]) => {
+            if (args.includes('--help')) {
+                return { stdout: '--skip-sync-on-low-quality --max-duration-seconds', stderr: '' };
+            }
+            if (cmd.includes('ffmpeg')) {
+                return { stdout: '', stderr: '' };
+            }
+            syncArgs.push(args);
+            if (syncArgs.length === 1) {
+                return {
+                    stdout: '',
+                    stderr: 'WARNING low-quality alignment (score -12.3 < 0.0); leaving subtitles unmodified\n',
+                };
+            }
+            return {
+                stdout: '',
+                stderr: 'INFO offset seconds: 4.250\nINFO framerate scale factor: 1.000\n',
+            };
+        };
+
+        const service = createSubtitleSyncService({
+            ffmpegPath: '/usr/bin/ffmpeg',
+            ffprobePath: '/usr/bin/ffprobe',
+            execFileImpl: execFileImpl as unknown as typeof import('node:child_process').execFile,
+            existsSyncImpl: () => true,
+        });
+
+        const res = await service.syncWithAudio('http://127.0.0.1:11470/ep.mkv', cues);
+        assert.equal(res.ok, true);
+        assert.equal(res.source, 'audio');
+        assert.equal(res.offsetMs, 4250);
+        assert.equal(res.scale, 1);
+        assert.equal(syncArgs.length, 2);
+        assert.equal(syncArgs[0].includes('--vad'), false);
+        assert.equal(syncArgs[1].includes('--vad'), true);
+        assert.equal(syncArgs[1][syncArgs[1].indexOf('--vad') + 1], 'auditok');
     });
 });

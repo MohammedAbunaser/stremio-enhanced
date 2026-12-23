@@ -164,7 +164,7 @@ const PauseInfoOverlay = memo(({
                     <p className={styles['synopsis']}>{synopsis}</p>
                 )}
                 <div className={styles['status']}>
-                    {t('NUVIO_PAUSED_LABEL', { defaultValue: 'Paused' })}
+                    {t('ENHANCED_PAUSED_LABEL', { defaultValue: 'Paused' })}
                 </div>
             </div>
         </aside>

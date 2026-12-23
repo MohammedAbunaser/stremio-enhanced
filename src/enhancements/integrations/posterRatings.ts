@@ -21,7 +21,7 @@ export type PosterRatingDisplay = {
 };
 
 const IMDB_ID_RE = /tt\d{5,12}/;
-const STORAGE_KEY = 'stremio_nuvio_poster_ratings_v1';
+const STORAGE_KEY = 'stremio_enhanced_poster_ratings_v1';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 600;
 const BATCH_DELAY_MS = 80;

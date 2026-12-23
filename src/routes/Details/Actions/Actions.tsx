@@ -110,10 +110,10 @@ const Actions = ({ className, primary, trailerHref = null, inLibrary, onToggleLi
                         }
                         {
                             canShowComments ?
-                                <Button className={styles['button']} aria-label={t('NUVIO_COMMENTS_REVIEWS', { defaultValue: 'Comments & Reviews' })} onClick={openComments}>
-                                    <Tooltip label={t('NUVIO_COMMENTS_REVIEWS', { defaultValue: 'Comments & Reviews' })} position={'top'} />
+                                <Button className={styles['button']} aria-label={t('ENHANCED_COMMENTS_REVIEWS', { defaultValue: 'Comments & Reviews' })} onClick={openComments}>
+                                    <Tooltip label={t('ENHANCED_COMMENTS_REVIEWS', { defaultValue: 'Comments & Reviews' })} position={'top'} />
                                     <Icon className={styles['icon']} name={'subtitles'} />
-                                    <div className={styles['label']}>{t('NUVIO_COMMENTS', { defaultValue: 'Comments' })}</div>
+                                    <div className={styles['label']}>{t('ENHANCED_COMMENTS', { defaultValue: 'Comments' })}</div>
                                 </Button>
                                 :
                                 null

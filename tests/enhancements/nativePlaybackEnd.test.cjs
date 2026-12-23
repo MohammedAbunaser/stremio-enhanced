@@ -89,11 +89,12 @@ test('an interrupted file reloads once at the attempted position and can be retr
         },
         '@stremio/stremio-video': Video,
         eventemitter3: EventEmitter,
+        'stremio/enhancements/config': { getSettings: () => ({ linuxReuseLinks: true }) },
         'stremio/enhancements/playbackTrace': { recordPlaybackEvent: () => {}, startPlaybackTrace: () => () => {} },
     };
     const moduleStub = { exports: {} };
-    new Function('require', 'module', readFileSync('src/routes/Player/useVideo.js', 'utf8'))(
-        (name) => dependencies[name], moduleStub,
+    new Function('require', 'module', 'window', readFileSync('src/routes/Player/useVideo.js', 'utf8'))(
+        (name) => dependencies[name], moduleStub, {},
     );
     const controller = moduleStub.exports();
     controller.containerRef.current = {};
@@ -114,4 +115,48 @@ test('an interrupted file reloads once at the attempted position and can be retr
     controller.retryInterruptedPlayback();
     await Promise.resolve();
     assert.equal(instance.calls[2].commandArgs.time, 776000);
+});
+
+test('ShellVideo unregisters IPC listeners on destroy and normalizes blank/missing track-list languages', () => {
+    const filename = require.resolve('@stremio/stremio-video/src/ShellVideo/ShellVideo');
+    const moduleStub = { exports: {} };
+    const requireFromShell = createRequire(filename);
+    const windowStub = { document: { getElementsByTagName: () => [] } };
+    new Function('require', 'module', 'window', transform(readFileSync(filename, 'utf8')))(requireFromShell, moduleStub, windowStub);
+
+    const ipc = new EventEmitter();
+    ipc.send = () => {};
+    const player = new moduleStub.exports({ shellTransport: ipc });
+    let tracks = [];
+    player.on('propChanged', (name, value) => {
+        if (name === 'subtitlesTracks') tracks = value;
+    });
+    player.dispatch({ type: 'observeProp', propName: 'subtitlesTracks' });
+    player.dispatch({ type: 'observeProp', propName: 'selectedSubtitlesTrackId' });
+
+    assert.equal(ipc.listenerCount('mpv-prop-change'), 1);
+    assert.equal(ipc.listenerCount('mpv-event-ended'), 1);
+    assert.equal(ipc.listenerCount('mpv-event-video-ready'), 1);
+
+    ipc.emit('mpv-prop-change', { name: 'sid', data: 2 });
+    ipc.emit('mpv-prop-change', { name: 'track-list', data: [
+        { id: 1, type: 'sub', codec: 'subrip' },
+        { id: 2, type: 'sub', codec: 'subrip', lang: '' },
+        { id: 3, type: 'sub', codec: 'subrip', lang: null },
+        { id: 4, type: 'sub', codec: 'subrip', lang: 'eng', title: 'English' },
+    ] });
+    assert.deepEqual(tracks.map((t) => [t.id, t.lang, t.mode]), [
+        ['EMBEDDED_1', 'Track 1', 'disabled'],
+        ['EMBEDDED_2', 'Track 2', 'showing'],
+        ['EMBEDDED_3', 'Track 3', 'disabled'],
+        ['EMBEDDED_4', 'eng', 'disabled'],
+    ]);
+
+    ipc.emit('mpv-prop-change', { name: 'track-list', data: null });
+    assert.deepEqual(tracks, []);
+
+    player.dispatch({ type: 'command', commandName: 'destroy' });
+    assert.equal(ipc.listenerCount('mpv-prop-change'), 0);
+    assert.equal(ipc.listenerCount('mpv-event-ended'), 0);
+    assert.equal(ipc.listenerCount('mpv-event-video-ready'), 0);
 });

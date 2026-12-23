@@ -378,8 +378,8 @@ const ControlBar = React.forwardRef(({
                     {typeof onChangeSource === 'function' && (
                         <Button
                             className={styles['control-bar-button']}
-                            title={t('NUVIO_CHANGE_SOURCE', { defaultValue: 'Change source' })}
-                            aria-label={t('NUVIO_CHANGE_SOURCE', { defaultValue: 'Change source' })}
+                            title={t('ENHANCED_CHANGE_SOURCE', { defaultValue: 'Change source' })}
+                            aria-label={t('ENHANCED_CHANGE_SOURCE', { defaultValue: 'Change source' })}
                             aria-haspopup={'dialog'}
                             role={'button'}
                             onClick={onChangeSource}

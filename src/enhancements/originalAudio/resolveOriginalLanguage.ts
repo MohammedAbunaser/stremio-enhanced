@@ -10,8 +10,8 @@ export type MetaLanguageInput = {
     genres?: string[];
 };
 
-export const ORIG_LANG_CACHE_KEY = 'stremio_nuvio_orig_lang_cache_v1';
-export const SERIES_AUDIO_OVERRIDE_KEY = 'stremio_nuvio_series_audio_v1';
+export const ORIG_LANG_CACHE_KEY = 'stremio_enhanced_orig_lang_cache_v1';
+export const SERIES_AUDIO_OVERRIDE_KEY = 'stremio_enhanced_series_audio_v1';
 
 const LANGUAGE_MAP: Record<string, string> = {
     ja: 'jpn',

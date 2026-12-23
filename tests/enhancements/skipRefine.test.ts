@@ -139,7 +139,7 @@ describe('tools/skipRefine', () => {
         const videoFile = path.join(tempDir, 'fixture.mp4');
         try {
             // 0-9s gray, 9.0-9.6s pure black cut, 9.6-15s gray credits
-            await execFileAsync('C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffmpeg.exe', [
+            await execFileAsync('ffmpeg', [
                 '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:size=160x90:rate=10:duration=15',
                 '-vf', "drawbox=enable='between(t,9.0,9.6)':t=fill:color=black",
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', videoFile,

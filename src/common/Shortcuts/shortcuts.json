@@ -125,6 +125,11 @@
                 "combos": [["Shift", "N"]]
             },
             {
+                "name": "showProgress",
+                "label": "Show Progress",
+                "combos": [["T"]]
+            },
+            {
                 "name": "exit",
                 "label": "SETTINGS_SHORTCUT_EXIT_BACK",
                 "combos": [["Escape"]]

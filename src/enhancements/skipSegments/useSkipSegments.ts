@@ -5,6 +5,7 @@ import { getSetting, subscribeSettings, type IntegrationsSettings, type SkipSegm
 import { buildAbsoluteEpisodeMap, resolveAbsoluteEpisode, type EpisodeRef } from '../animeFiller/absoluteEpisodes.ts';
 import {
     fetchEpisodeSkipSegments,
+    findPostCreditStartSec,
     getActiveSkipAction,
     mergeSkipSegments,
     snapSegmentsToChapters,
@@ -51,6 +52,7 @@ export type UseSkipSegmentsResult = {
     activeAction: SkipAction | null;
     activeSegmentKey: string | null;
     outroStartMs: number | null;
+    hasPostCredits: boolean;
     timelineMarkersMs: number[];
     dismissCurrent: () => void;
     skipCurrent: () => void;
@@ -438,10 +440,33 @@ export const useSkipSegments = ({
         return outroSeg ? Math.round(outroSeg.start * 1000) : null;
     }, [refinedSegments]);
 
+    const hasPostCredits = useMemo(() => {
+        if (!skipConfig.enabled || !skipConfig.postCredits) {
+            return false;
+        }
+        const outroSeg = mergedSegments.find((seg) => seg.type === 'outro');
+        if (!outroSeg || outroSeg.end - outroSeg.start < 30) {
+            return false;
+        }
+        const postStart = findPostCreditStartSec(
+            outroSeg.start,
+            outroSeg.end,
+            mergedSegments,
+            normalizedCues,
+            durationSec
+        );
+        return (
+            postStart !== null &&
+            postStart >= outroSeg.end + 5 &&
+            (durationSec === null || postStart < durationSec - 5)
+        );
+    }, [skipConfig.enabled, skipConfig.postCredits, mergedSegments, normalizedCues, durationSec]);
+
     return {
         activeAction,
         activeSegmentKey,
         outroStartMs,
+        hasPostCredits,
         timelineMarkersMs,
         dismissCurrent,
         skipCurrent,

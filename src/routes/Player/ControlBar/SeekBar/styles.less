@@ -55,15 +55,16 @@
         }
 
         .slider-track-after {
-            width: var(--mask-width, 0%);
+            width: 100%;
             height: var(--track-size);
             border-radius: 999px 0 0 999px;
-            background-color: var(--nuvio-accent, #ffffff);
-            background-image: linear-gradient(90deg, var(--nuvio-accent, #ffffff) 80%,
-                var(--nuvio-seekbar-gradient-end, color-mix(in srgb, var(--nuvio-accent, #ffffff) 78%, #ffffff)));
+            background-color: var(--enhanced-accent, #ffffff);
+            background-image: linear-gradient(90deg, var(--enhanced-accent, #ffffff) 80%,
+                var(--enhanced-seekbar-gradient-end, color-mix(in srgb, var(--enhanced-accent, #ffffff) 78%, #ffffff)));
             mask-image: none;
             -webkit-mask-image: none;
-            box-shadow: 0 0 10px color-mix(in srgb, var(--nuvio-accent, #ffffff) 42%, transparent);
+            width: var(--mask-width, 0%);
+            box-shadow: 0 0 10px color-mix(in srgb, var(--enhanced-accent, #ffffff) 42%, transparent);
             transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
@@ -80,8 +81,8 @@
             background-color: #ffffff;
             border-radius: 999px;
             transform: translateX(-50%);
-            box-shadow: 0 0 0 3px color-mix(in srgb, var(--nuvio-accent, #ffffff) 26%, transparent), 0 2px 8px rgba(0, 0, 0, 0.45);
-            transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--enhanced-accent, #ffffff) 26%, transparent), 0 2px 8px rgba(0, 0, 0, 0.45);
+            transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
         }
 
         &:hover,
@@ -95,12 +96,12 @@
             }
 
             .slider-track-after {
-                box-shadow: 0 0 14px color-mix(in srgb, var(--nuvio-accent, #ffffff) 52%, transparent);
+                box-shadow: 0 0 14px color-mix(in srgb, var(--enhanced-accent, #ffffff) 52%, transparent);
             }
 
             .slider-thumb {
                 transform: translateX(-50%);
-                box-shadow: 0 0 0 5px color-mix(in srgb, var(--nuvio-accent, #ffffff) 36%, transparent), 0 3px 10px rgba(0, 0, 0, 0.55);
+                box-shadow: 0 0 0 5px color-mix(in srgb, var(--enhanced-accent, #ffffff) 36%, transparent), 0 3px 10px rgba(0, 0, 0, 0.55);
             }
         }
     }
@@ -108,7 +109,10 @@
 
 .seek-tooltip {
     position: fixed;
-    transform: translate(-50%, calc(-100% - 0.1rem));
+    left: 0;
+    top: 0;
+    transform: translate3d(calc(var(--x, 0px) - 50%), calc(var(--y, 0px) - 100% - 0.1rem), 0);
+    will-change: transform;
     padding: 0.24rem 0.6rem;
     font-size: 0.85rem;
     font-weight: 600;
@@ -117,9 +121,7 @@
     color: var(--player-foreground-color);
     white-space: nowrap;
     border-radius: 0.5rem;
-    background: linear-gradient(180deg, rgba(16, 16, 24, 0.9) 0%, rgba(10, 10, 16, 0.96) 100%);
-    backdrop-filter: var(--nuvio-blur, blur(16px) saturate(140%));
-    -webkit-backdrop-filter: var(--nuvio-blur, blur(16px) saturate(140%));
+    background: linear-gradient(180deg, rgba(16, 16, 24, 0.94) 0%, rgba(10, 10, 16, 0.98) 100%);
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
     pointer-events: none;

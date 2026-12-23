@@ -1,11 +1,49 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DEFAULT_SETTINGS, getSetting, setSetting, subscribeSettings } from '../config';
 import { importSubtitleFont, listSubtitleFonts, loadImportedSubtitleFont } from './subtitleFonts';
 import styles from './SubtitleFontPicker.less';
 
 const defaultFont = DEFAULT_SETTINGS.subtitleStyle.fontFamily;
-const commonFonts = ['Arial', 'Segoe UI', 'Tahoma', 'Verdana', 'Georgia', 'Trebuchet MS', 'Arial Rounded MT Bold'];
+const commonFonts = ['Noto Sans Arabic', 'Noto Naskh Arabic', 'DejaVu Sans', 'Liberation Sans', 'Arial', 'Segoe UI', 'Tahoma', 'Verdana', 'Georgia', 'Trebuchet MS', 'Arial Rounded MT Bold'];
 const installedOptions = commonFonts.map((name) => ({ name, family: `"${name}", "Segoe UI", sans-serif` }));
+
+function FontList({value,choose,options}:{value:string,choose:(v:string)=>void,options:{name:string,family:string}[]}) {
+    const { t } = useTranslation();
+    const ref=useRef<HTMLDialogElement>(null)
+    const [query,filter]=useState('')
+    return <span className={styles.select}>
+        <button type="button" className={styles.trigger} onClick={()=>{
+            filter('');
+            ref.current?.showModal();
+            requestAnimationFrame(() => {
+                const dialog = ref.current;
+                if (!dialog) return;
+                const target = dialog.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+                    ?? dialog.querySelectorAll<HTMLButtonElement>('button')[1]
+                    ?? dialog.querySelector<HTMLButtonElement>('button');
+                target?.focus({ focusVisible: true } as FocusOptions);
+                target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            });
+        }}>
+            {options.find(o=>o.family===value)?.name}
+        </button>
+        <dialog className={styles.fonts} ref={ref} onKeyDown={e=>e.stopPropagation()} onClick={e=>{
+            e.stopPropagation()
+            if(e.target===ref.current) ref.current.close()
+        }}>
+            <input placeholder={t('ENHANCED_SEARCH_FONTS', { defaultValue: 'Search fonts…' })} aria-label={t('ENHANCED_SEARCH_FONTS', { defaultValue: 'Search fonts' })} value={query} onChange={e=>filter(e.target.value)}/>
+            <button type="button" onClick={()=>ref.current?.close()}>{t('CLOSE', { defaultValue: 'Close' })}</button>
+            {options.filter(o=>o.name.toLowerCase().includes(query.trim().toLowerCase())).map(o=>
+                <button type="button" key={o.family} aria-pressed={o.family===value}
+                    onFocus={()=>void loadImportedSubtitleFont(o.family).catch(()=>{})}
+                    onMouseEnter={()=>void loadImportedSubtitleFont(o.family).catch(()=>{})}
+                    onClick={()=>{choose(o.family);ref.current?.close()}}>
+                    {o.name}<br/><span style={{fontFamily:o.family}}>{t('ENHANCED_FONT_SAMPLE', { defaultValue: 'A new day · يوم جديد' })}</span>
+                </button>)}
+        </dialog>
+    </span>
+}
 
 const SubtitleFontPicker = () => {
     const [style, setStyle] = useState(() => getSetting('subtitleStyle'));
@@ -17,7 +55,8 @@ const SubtitleFontPicker = () => {
     useEffect(() => subscribeSettings(({ subtitleStyle }) => setStyle(subtitleStyle)), []);
     useEffect(() => {
         let active = true;
-        void listSubtitleFonts().then((fonts) => {
+        const initial = getSetting('subtitleStyle');
+        void listSubtitleFonts([initial.fontFamily, initial.arabicFontFamily ?? '']).then((fonts) => {
             if (active) setImported(fonts.map(({ family, name }) => ({ family, name })));
         }).catch(() => {});
         return () => { active = false; };
@@ -37,7 +76,7 @@ const SubtitleFontPicker = () => {
         setError('');
         try {
             const { name, family } = await importSubtitleFont(file);
-            setImported((fonts) => [...fonts, { name, family }]);
+            setImported((fonts) => fonts.some((f) => f.family === family) ? fonts : [...fonts, { name, family }]);
         } catch (err) {
             setError(err instanceof Error && err.message.startsWith('Choose a') ? err.message : 'The font could not be imported.');
         } finally {
@@ -52,18 +91,11 @@ const SubtitleFontPicker = () => {
         return (
             <label className={styles.field}>
                 <span>{label}</span>
-                <span className={styles.select}>
-                    <select value={family} onChange={(event) => select(key, event.target.value)}>
-                        <option value={defaultValue}>{key === 'fontFamily' ? 'Default' : 'Same as English'}</option>
-                        {!hasSelectedOption && <option value={family}>{family.split(',')[0]}</option>}
-                        <optgroup label="System fonts">
-                            {installedOptions.map((font) => <option key={font.family} value={font.family}>{font.name}</option>)}
-                        </optgroup>
-                        {importedOptions.length > 0 && <optgroup label="Imported fonts">
-                            {importedOptions.map((font) => <option key={font.family} value={font.family}>{font.name}</option>)}
-                        </optgroup>}
-                    </select>
-                </span>
+                <FontList value={family} choose={v=>select(key,v)} options={[
+                    {name:key==='fontFamily'?'Default':'Same as English',family:defaultValue},
+                    ...(!hasSelectedOption?[{name:family.split(',')[0],family}]:[]),
+                    ...installedOptions,...importedOptions
+                ]}/>
             </label>
         );
     };

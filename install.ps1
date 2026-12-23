@@ -19,7 +19,7 @@ if (!(Test-Path (Join-Path $stremioDir "stremio-shell-ng.exe")) -and !(Test-Path
     return
 }
 
-# 2. Detect Node.js (or install LTS via winget)
+# 2. Detect Node.js 22+ (or install LTS via winget)
 $nodeExe = $null
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if ($nodeCmd -and (Test-Path $nodeCmd.Source)) {
@@ -46,8 +46,14 @@ if (!$nodeExe) {
     return
 }
 
+$ffmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
 Write-Host "[OK] Stremio Desktop found: $stremioDir" -ForegroundColor Green
 Write-Host "[OK] Node.js found:         $nodeExe" -ForegroundColor Green
+if ($ffmpegCmd) {
+    Write-Host "[OK] FFmpeg found:          $($ffmpegCmd.Source)" -ForegroundColor Green
+} else {
+    Write-Host "[i]  FFmpeg not found (optional - needed only for automatic subtitle sync)." -ForegroundColor DarkGray
+}
 
 $releaseUrl = 'https://github.com/MohammedAbunaser/stremio-enhanced/releases/latest/download/Stremio-Enhanced-Windows.zip'
 $tempRoot = Join-Path $env:TEMP ('stremio-enhanced-install-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -62,9 +68,9 @@ try {
     Write-Host "[..] Extracting package..." -ForegroundColor Cyan
     Expand-Archive -Path $zipFile -DestinationPath $extractDir -Force
 
-    # 3. Stop running Stremio_Enhanced if open
+    # 3. Stop running Stremio_Enhanced instances if open
     Get-Process -Name "Stremio_Enhanced" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 400
+    Start-Sleep -Milliseconds 500
 
     # 4. Copy app bundle to %LOCALAPPDATA%\Programs\Stremio_Enhanced
     Write-Host "[..] Installing Stremio Enhanced files..." -ForegroundColor Cyan
@@ -86,7 +92,7 @@ try {
     [System.IO.File]::WriteAllText($launchJsonPath, $launchConfig, [System.Text.UTF8Encoding]::new($false))
 
     # 6. Create shortcut in ASCII temp path first, then copy via Unicode-safe Copy-Item
-    # (Fixes WScript.Shell.Save failing on non-ASCII / Arabic OneDrive Desktop paths on Windows)
+    # (Avoids WScript.Shell.Save failing on non-ASCII / Arabic OneDrive Desktop paths)
     $iconPath = Join-Path $installDir "stremio_enhanced.ico"
     $tmpLnk = Join-Path $tempRoot "Stremio Enhanced.lnk"
     $wsh = New-Object -ComObject WScript.Shell

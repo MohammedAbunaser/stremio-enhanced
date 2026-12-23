@@ -3,7 +3,7 @@
 import { resolveMalId } from '../skipSegments/segmentMatcher.ts';
 import { createSharedRequest } from '../sharedRequest.ts';
 
-export const FILLER_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_cache_v2';
+export const FILLER_CACHE_STORAGE_KEY = 'stremio_enhanced_filler_cache_v2';
 const FILLER_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FILLER_CACHE_ENTRIES = 500;
 const FETCH_TIMEOUT_MS = 10000;
@@ -263,7 +263,7 @@ export type AnimeFillerData = {
     mixed: number[];
 };
 
-export const FILLER_DATA_CACHE_STORAGE_KEY = 'stremio_nuvio_filler_data_v2';
+export const FILLER_DATA_CACHE_STORAGE_KEY = 'stremio_enhanced_filler_data_v2';
 const FILLER_DATA_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const HELPER_FILLERS_TIMEOUT_MS = 8000;
 

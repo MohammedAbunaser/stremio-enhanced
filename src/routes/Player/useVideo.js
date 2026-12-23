@@ -5,6 +5,14 @@ const Video = require('@stremio/stremio-video');
 const EventEmitter = require('eventemitter3');
 const { recordPlaybackEvent, startPlaybackTrace } = require('stremio/enhancements/playbackTrace');
 
+const { getSettings } = require('stremio/enhancements/config');
+const releaseMedia = (request) => {
+    request?.probe?.abort();
+    if (!request?.alias) return;
+    void fetch(request.alias, { method: 'DELETE', keepalive: true }).catch(() => {});
+    request.alias = null;
+};
+
 const TRACED_STATE = new Set(['loaded', 'paused', 'buffering', 'time', 'duration']);
 
 const useVideo = () => {
@@ -80,6 +88,7 @@ const useVideo = () => {
         }
         const { diskCacheSourceUrl, ...loadArgs } = args;
         const request = { args: loadArgs, options, retried: false, recoveredAtTime: null, interruption: null };
+        releaseMedia(playbackRequest.current);
         playbackRequest.current = request;
         const start = (cachedUrl, filename) => {
             if (playbackRequest.current !== request) return;
@@ -90,15 +99,44 @@ const useVideo = () => {
             }
             dispatch({ type: 'command', commandName: 'load', commandArgs: request.args }, options);
         };
+        // Register a short-lived handle. Registration performs no network or disk I/O.
+        // mpv requests bytes immediately and owns the seekable cache.
+        if (window.stremioLinux && options?.shellTransport && !loadArgs.forceTranscoding) {
+            const hints = loadArgs.stream.behaviorHints;
+            const source = diskCacheSourceUrl;
+            if (!getSettings().linuxReuseLinks || hints?.proxyHeaders || !/^https?:\/\//i.test(source || '') ||
+                /\.(m3u8?|mpd|pls)(?:[?#]|$)/i.test(source) || /\.(m3u8?|mpd|pls)$/i.test(hints?.filename || '')) {
+                start(null);
+                return;
+            }
+            request.probe = new AbortController();
+            void fetch('http://127.0.0.1:11471/native-media', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: source }),
+                signal: AbortSignal.any([request.probe.signal, AbortSignal.timeout(300)]),
+            }).then((r) => r.ok ? r.json() : null).then((data) => {
+                if (!/^http:\/\/127\.0\.0\.1:11471\/native-media\/[0-9a-f-]{36}$/.test(data?.url || '')) {
+                    start(null);
+                    return;
+                }
+                request.alias = data.url;
+                if (playbackRequest.current !== request) return releaseMedia(request);
+                request.direct = loadArgs;
+                start(request.alias);
+            }, () => start(null));
+            return;
+        }
         if (!/^https?:\/\//i.test(diskCacheSourceUrl || '') || loadArgs.stream.behaviorHints?.proxyHeaders) {
             start(null);
             return;
         }
+        request.probe = new AbortController();
         void fetch('http://127.0.0.1:11471/disk-media', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ url: diskCacheSourceUrl }),
-            signal: AbortSignal.timeout(3800),
+            signal: AbortSignal.any([request.probe.signal, AbortSignal.timeout(1000)]),
         }).then((result) => result.ok ? result.json() : null).then(
             (data) => start(/^http:\/\/127\.0\.0\.1:11471\/disk-media\/[0-9a-f-]{36}$/.test(data?.url || '') ? data.url : null, data?.filename),
             () => start(null),
@@ -110,6 +148,7 @@ const useVideo = () => {
             clearTimeout(pendingSubtitlesTrackTimer.current);
             pendingSubtitlesTrackTimer.current = null;
         }
+        releaseMedia(playbackRequest.current);
         playbackRequest.current = null;
         dispatch({
             type: 'command',
@@ -273,6 +312,17 @@ const useVideo = () => {
     const onError = (error) => {
         recordPlaybackEvent('video:error', { critical: Boolean(error.critical), code: Number(error.code) });
         const request = playbackRequest.current;
+        if (error.critical && request?.direct && !request.loaded) {
+            // Some hosts insist on the player's own network stack. Fall back once.
+            releaseMedia(request);
+            request.args = request.direct;
+            request.direct = null;
+            queueMicrotask(() => {
+                if (playbackRequest.current !== request) return;
+                dispatch({ type: 'command', commandName: 'load', commandArgs: request.args }, request.options);
+            });
+            return;
+        }
         if (error.playbackInterrupted && request && Number.isFinite(error.resumeTime)) {
             request.interruption = { time: Math.max(0, error.resumeTime), wasPaused: error.wasPaused };
             if (!request.retried) {
@@ -302,6 +352,7 @@ const useVideo = () => {
     const onPropChanged = (name, value) => {
         if (TRACED_STATE.has(name)) recordPlaybackEvent('video:' + name, value);
         const request = playbackRequest.current;
+        if (name === 'loaded' && value === true && request) request.loaded = true;
         if (name === 'loaded' && value === true && request?.pauseAfterRecovery) {
             request.pauseAfterRecovery = false;
             setPaused(true);
@@ -350,6 +401,7 @@ const useVideo = () => {
                 clearTimeout(pendingSubtitlesTrackTimer.current);
                 pendingSubtitlesTrackTimer.current = null;
             }
+            releaseMedia(playbackRequest.current);
             playbackRequest.current = null;
             stopTrace();
             if (video.current) {

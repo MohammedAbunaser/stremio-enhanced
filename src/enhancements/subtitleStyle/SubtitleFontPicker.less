@@ -95,3 +95,19 @@
         transition: none;
     }
 }
+
+.trigger,.fonts button,.fonts input {
+    background:#252531; color:#fff; border:1px solid #525262; border-radius:8px;
+    padding:9px 14px; text-align:start; width:100%; cursor:pointer;
+}
+.trigger {white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:28px}
+.fonts {
+    position:fixed; inset:0; margin:auto; width:min(420px,90vw); max-height:70vh;
+    overflow:auto; background:#151521; color:white; padding:14px; border:1px solid #454556; border-radius:14px;
+    &::backdrop {background:#0008}
+    button {margin-top:6px}
+    input {position:sticky;top:0;cursor:text}
+    button:hover,button:focus-visible {background:#45455a}
+    button[aria-pressed=true] {border-color:#ff5252;background:#492434}
+    span {font-size:19px;line-height:1.8}
+}

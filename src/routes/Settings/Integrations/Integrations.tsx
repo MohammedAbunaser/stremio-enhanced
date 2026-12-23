@@ -11,7 +11,7 @@ import {
     setSetting,
     subscribeSettings,
     type IntegrationsSettings,
-    type NuvioSettings,
+    type EnhancedSettings,
     type PosterRatingsProvider,
 } from 'stremio/enhancements/config';
 import { syncTraktLibrary } from 'stremio/enhancements/traktSync/traktLibrarySync';
@@ -58,15 +58,15 @@ const ApiKeyField = ({ value, placeholder, ariaLabel, onChange }: ApiKeyFieldPro
                         onClick={() => setRevealed((prev) => !prev)}
                     >
                         {revealed
-                            ? t('NUVIO_HIDE', { defaultValue: 'Hide' })
-                            : t('NUVIO_SHOW', { defaultValue: 'Show' })}
+                            ? t('ENHANCED_HIDE', { defaultValue: 'Hide' })
+                            : t('ENHANCED_SHOW', { defaultValue: 'Show' })}
                     </button>
                     <button
                         type={'button'}
                         className={styles['key-action']}
                         onClick={() => onChange('')}
                     >
-                        {t('NUVIO_CLEAR', { defaultValue: 'Clear' })}
+                        {t('ENHANCED_CLEAR', { defaultValue: 'Clear' })}
                     </button>
                 </>
             ) : null}
@@ -86,13 +86,13 @@ const Integrations = ({ profile, trakt }: Props) => {
     const toast = useToast();
     const core = useCore();
     const [syncingTrakt, setSyncingTrakt] = useState(false);
-    const [nuvioSettings, setNuvioSettings] = useState<NuvioSettings>(() => getSettings());
+    const [enhancedSettings, setEnhancedSettings] = useState<EnhancedSettings>(() => getSettings());
 
     useEffect(() => {
-        return subscribeSettings(setNuvioSettings);
+        return subscribeSettings(setEnhancedSettings);
     }, []);
 
-    const integrations = nuvioSettings.integrations;
+    const integrations = enhancedSettings.integrations;
 
     const updateIntegration = useCallback(<K extends keyof IntegrationsSettings>(key: K, value: IntegrationsSettings[K]) => {
         const current = getSettings().integrations;
@@ -156,7 +156,7 @@ const Integrations = ({ profile, trakt }: Props) => {
     return (
         <div className={styles['integrations-groups']}>
             <div>
-                <div className={styles['section-heading']}>{t('NUVIO_SECTION_TRAKT', { defaultValue: 'Trakt & Account Sync' })}</div>
+                <div className={styles['section-heading']}>{t('ENHANCED_SECTION_TRAKT', { defaultValue: 'Trakt & Account Sync' })}</div>
                 <Group>
                     <Row rowId={'trakt'} label={t('SETTINGS_TRAKT')} description={traktDescription} icon={'trakt'} stackOnPhone={true}>
                         <RowButton
@@ -188,7 +188,7 @@ const Integrations = ({ profile, trakt }: Props) => {
             </div>
 
             <div>
-                <div className={styles['section-heading']}>{t('NUVIO_SECTION_POSTER_RATINGS', { defaultValue: 'Poster Ratings (Toggle Either or Both)' })}</div>
+                <div className={styles['section-heading']}>{t('ENHANCED_SECTION_POSTER_RATINGS', { defaultValue: 'Poster Ratings (Toggle Either or Both)' })}</div>
                 <Group>
                     <Row
                         rowId={'poster-ratings-badge'}
@@ -253,7 +253,7 @@ const Integrations = ({ profile, trakt }: Props) => {
             </div>
 
             <div>
-                <div className={styles['section-heading']}>{t('NUVIO_SECTION_RATINGS_REVIEWS', { defaultValue: 'Ratings & Reviews Enrichment' })}</div>
+                <div className={styles['section-heading']}>{t('ENHANCED_SECTION_RATINGS_REVIEWS', { defaultValue: 'Ratings & Reviews Enrichment' })}</div>
                 <Group>
                     <Row
                         rowId={'mdblist-api-key'}
@@ -305,7 +305,7 @@ const Integrations = ({ profile, trakt }: Props) => {
             </div>
 
             <div>
-                <div className={styles['section-heading']}>{t('NUVIO_SECTION_SKIP_PROVIDERS', { defaultValue: 'Skip Segments Providers (Intro / Outro / Recap)' })}</div>
+                <div className={styles['section-heading']}>{t('ENHANCED_SECTION_SKIP_PROVIDERS', { defaultValue: 'Skip Segments Providers (Intro / Outro / Recap)' })}</div>
                 <Group>
                     <Row
                         rowId={'skip-aniskip'}

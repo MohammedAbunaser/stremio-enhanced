@@ -73,6 +73,7 @@ const Stream = ({ className, stream, playerType, downloadsEnabled, streamingServ
     }, [play, href, onSelectSource]);
 
     const onClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+        (window as any).sourceStart?.();
         if (!(event.nativeEvent as Event & { togglePopupPrevented?: boolean }).togglePopupPrevented) {
             playSource(event);
         }

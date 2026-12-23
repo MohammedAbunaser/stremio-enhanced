@@ -70,6 +70,7 @@ const LANGUAGE_ALIASES: Record<string, string> = {
 };
 
 const GENERIC_LANGUAGE_CODES = new Set(['und', 'undetermined', 'unknown', 'none', 'mul', 'mis', 'zxx', 'auto']);
+const GENERIC_TRACK_LABEL_RE = /^track\s*\d+$/i;
 const ARABIC_LABEL_RE = /arabic|العربية|العربيه|عربي|عربى|[\u0600-\u06FF]/i;
 const ASS_URL_RE = /\.(ass|ssa)(?:$|[?#])/i;
 const ASS_LABEL_RE = /(?:^|[^a-z0-9])(?:ass|ssa)(?:$|[^a-z0-9])/i;
@@ -88,7 +89,7 @@ export const canonicalizeLanguage = (raw?: string | null): string | null => {
     }
 
     const cleaned = raw.trim().toLowerCase();
-    if (!cleaned || GENERIC_LANGUAGE_CODES.has(cleaned)) {
+    if (!cleaned || GENERIC_LANGUAGE_CODES.has(cleaned) || GENERIC_TRACK_LABEL_RE.test(cleaned)) {
         return null;
     }
 
@@ -166,7 +167,7 @@ export const isArabicTrack = (track: { lang?: string | null; label?: string | nu
     }
 
     const lang = typeof track.lang === 'string' ? track.lang.trim().toLowerCase() : '';
-    const isGenericLang = !lang || GENERIC_LANGUAGE_CODES.has(lang);
+    const isGenericLang = !lang || GENERIC_LANGUAGE_CODES.has(lang) || GENERIC_TRACK_LABEL_RE.test(lang);
     return isGenericLang && typeof track.label === 'string' && ARABIC_LABEL_RE.test(track.label);
 };
 
@@ -240,6 +241,40 @@ export const proxySubtitleUrl = <T extends CatalogTrack>(track: T, helperBaseUrl
     };
 };
 
+const OTHER_LANGUAGE_LABEL_PATTERNS: Array<{ re: RegExp; code: string }> = [
+    { re: /(?:^|[\s._\-[(/])(?:french|français|francais)(?:$|[\s._\-\])/])/i, code: 'fre' },
+    { re: /(?:^|[\s._\-[(/])(?:spanish|español|espanol)(?:$|[\s._\-\])/])/i, code: 'spa' },
+    { re: /(?:^|[\s._\-[(/])(?:german|deutsch)(?:$|[\s._\-\])/])/i, code: 'ger' },
+    { re: /(?:^|[\s._\-[(/])(?:italian|italiano)(?:$|[\s._\-\])/])/i, code: 'ita' },
+    { re: /(?:^|[\s._\-[(/])(?:portuguese|português|portugues)(?:$|[\s._\-\])/])/i, code: 'por' },
+    { re: /(?:^|[\s._\-[(/])(?:russian|русский)(?:$|[\s._\-\])/])/i, code: 'rus' },
+    { re: /(?:^|[\s._\-[(/])(?:japanese|日本語)(?:$|[\s._\-\])/])/i, code: 'jpn' },
+    { re: /(?:^|[\s._\-[(/])(?:korean|한국어)(?:$|[\s._\-\])/])/i, code: 'kor' },
+    { re: /(?:^|[\s._\-[(/])(?:chinese|中文|mandarin|cantonese)(?:$|[\s._\-\])/])/i, code: 'chi' },
+    { re: /(?:^|[\s._\-[(/])(?:turkish|türkçe|turkce)(?:$|[\s._\-\])/])/i, code: 'tur' },
+    { re: /(?:^|[\s._\-[(/])(?:polish|polski)(?:$|[\s._\-\])/])/i, code: 'pol' },
+    { re: /(?:^|[\s._\-[(/])(?:dutch|nederlands)(?:$|[\s._\-\])/])/i, code: 'dut' },
+    { re: /(?:^|[\s._\-[(/])(?:swedish|svenska)(?:$|[\s._\-\])/])/i, code: 'swe' },
+    { re: /(?:^|[\s._\-[(/])(?:norwegian|norsk)(?:$|[\s._\-\])/])/i, code: 'nor' },
+    { re: /(?:^|[\s._\-[(/])(?:danish|dansk)(?:$|[\s._\-\])/])/i, code: 'dan' },
+    { re: /(?:^|[\s._\-[(/])(?:finnish|suomi)(?:$|[\s._\-\])/])/i, code: 'fin' },
+    { re: /(?:^|[\s._\-[(/])(?:greek|ελληνικά)(?:$|[\s._\-\])/])/i, code: 'gre' },
+    { re: /(?:^|[\s._\-[(/])(?:hebrew|עברית)(?:$|[\s._\-\])/])/i, code: 'heb' },
+    { re: /(?:^|[\s._\-[(/])(?:hindi|हिन्दी)(?:$|[\s._\-\])/])/i, code: 'hin' },
+    { re: /(?:^|[\s._\-[(/])(?:thai|ไทย)(?:$|[\s._\-\])/])/i, code: 'tha' },
+    { re: /(?:^|[\s._\-[(/])(?:vietnamese|tiếng việt)(?:$|[\s._\-\])/])/i, code: 'vie' },
+    { re: /(?:^|[\s._\-[(/])(?:indonesian|bahasa indonesia)(?:$|[\s._\-\])/])/i, code: 'ind' },
+    { re: /(?:^|[\s._\-[(/])(?:malay|bahasa melayu)(?:$|[\s._\-\])/])/i, code: 'may' },
+    { re: /(?:^|[\s._\-[(/])(?:czech|čeština)(?:$|[\s._\-\])/])/i, code: 'cze' },
+    { re: /(?:^|[\s._\-[(/])(?:hungarian|magyar)(?:$|[\s._\-\])/])/i, code: 'hun' },
+    { re: /(?:^|[\s._\-[(/])(?:romanian|română)(?:$|[\s._\-\])/])/i, code: 'rum' },
+    { re: /(?:^|[\s._\-[(/])(?:ukrainian|українська)(?:$|[\s._\-\])/])/i, code: 'ukr' },
+    { re: /(?:^|[\s._\-[(/])(?:bulgarian|български)(?:$|[\s._\-\])/])/i, code: 'bul' },
+    { re: /(?:^|[\s._\-[(/])(?:persian|farsi|فارسی)(?:$|[\s._\-\])/])/i, code: 'per' },
+    { re: /(?:^|[\s._\-[(/])(?:urdu|اردو)(?:$|[\s._\-\])/])/i, code: 'urd' },
+    { re: /(?:^|[\s._\-[(/])(?:catalan|croatian|serbian|slovak|slovenian|tagalog|filipino)(?:$|[\s._\-\])/])/i, code: 'other' },
+];
+
 const inferLanguageFromLabel = (label?: string | null): string | null => {
     if (typeof label !== 'string') {
         return null;
@@ -263,6 +298,31 @@ const inferLanguageFromLabel = (label?: string | null): string | null => {
     return null;
 };
 
+const inferOtherLanguageFromLabel = (label?: string | null): string | null => {
+    if (typeof label !== 'string') {
+        return null;
+    }
+    for (const entry of OTHER_LANGUAGE_LABEL_PATTERNS) {
+        if (entry.re.test(label)) {
+            return entry.code;
+        }
+    }
+    return null;
+};
+
+const resolveAllowedLanguageSet = (allowed?: string[]): Set<string> => {
+    const allowedList = allowed ?? getSetting('allowedSubtitleLanguages');
+    if (!Array.isArray(allowedList) || allowedList.length === 0) {
+        return new Set();
+    }
+
+    return new Set(
+        allowedList
+            .map((code) => canonicalizeLanguage(code))
+            .filter((code): code is string => code !== null)
+    );
+};
+
 export const filterSubtitles = <T extends { lang?: string | null; label?: string | null }>(
     tracks: T[],
     allowed?: string[]
@@ -271,17 +331,7 @@ export const filterSubtitles = <T extends { lang?: string | null; label?: string
         return tracks;
     }
 
-    const allowedList = allowed ?? getSetting('allowedSubtitleLanguages');
-    if (allowedList.length === 0) {
-        return tracks;
-    }
-
-    const allowedSet = new Set(
-        allowedList
-            .map((code) => canonicalizeLanguage(code))
-            .filter((code): code is string => code !== null)
-    );
-
+    const allowedSet = resolveAllowedLanguageSet(allowed);
     if (allowedSet.size === 0) {
         return tracks;
     }
@@ -536,7 +586,38 @@ export const prepareEmbeddedCatalog = <T extends CatalogTrack>(
     tracks: T[],
     allowedLanguages?: string[],
 ): T[] => {
-    return [...filterSubtitles(tracks, allowedLanguages)]
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+        return [];
+    }
+
+    const allowedSet = resolveAllowedLanguageSet(allowedLanguages);
+    const candidates = allowedSet.size === 0
+        ? tracks
+        : (() => {
+            const kept = tracks.filter((track) => {
+                if (track.local === true || AUTO_SUBBING_LANG_RE.test(track.lang || '')) {
+                    return true;
+                }
+                const canonicalLang = canonicalizeLanguage(track.lang);
+                if (canonicalLang !== null) {
+                    return allowedSet.has(canonicalLang);
+                }
+                const inferredLang = inferLanguageFromLabel(track.label);
+                if (inferredLang !== null) {
+                    return allowedSet.has(inferredLang);
+                }
+                const otherLang = inferOtherLanguageFromLabel(track.label);
+                if (otherLang !== null) {
+                    return allowedSet.has(otherLang);
+                }
+                // Keep untagged/generic embedded tracks (e.g. "Track 1", "und", empty lang)
+                // so they are not dropped when another embedded track has a matching tag.
+                return true;
+            });
+            return kept.length > 0 ? kept : tracks;
+        })();
+
+    return [...candidates]
         .sort((first, second) => Number(PARTIAL_SUB_RE.test(first.label || '')) - Number(PARTIAL_SUB_RE.test(second.label || '')));
 };
 

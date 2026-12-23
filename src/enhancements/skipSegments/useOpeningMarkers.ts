@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SkipSegment } from './segmentMatcher.ts';
 
-const STORAGE_KEY = 'stremio_nuvio_opening_markers_v1';
+const STORAGE_KEY = 'stremio_enhanced_opening_markers_v1';
 const MAX_ENTRIES = 200;
 type Marker = { startMs: number; endMs?: number };
 

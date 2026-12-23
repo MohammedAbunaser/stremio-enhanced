@@ -187,7 +187,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                 <span className={styles['episode-pill']}>{episodeBadge}</span>
                             ) : null}
                             <span className={styles['subtitle']}>
-                                {t('NUVIO_COMMENTS_REVIEWS', { defaultValue: 'Comments & Reviews' })}
+                                {t('ENHANCED_COMMENTS_REVIEWS', { defaultValue: 'Comments & Reviews' })}
                             </span>
                             {!loading && items.length > 0 ? (
                                 <span className={styles['count-pill']}>{items.length}</span>
@@ -213,7 +213,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                             className={classNames(styles['tab-btn'], { [styles['active']]: sourceTab === 'trakt' })}
                             onClick={() => setSourceTab('trakt')}
                         >
-                            {t('NUVIO_TRAKT_COMMENTS', { defaultValue: 'Trakt Comments' })}
+                            {t('ENHANCED_TRAKT_COMMENTS', { defaultValue: 'Trakt Comments' })}
                         </button>
                         {hasTmdbKey ? (
                             <button
@@ -223,7 +223,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                 className={classNames(styles['tab-btn'], { [styles['active']]: sourceTab === 'tmdb' })}
                                 onClick={() => setSourceTab('tmdb')}
                             >
-                                {t('NUVIO_TMDB_REVIEWS', { defaultValue: 'TMDB Reviews' })}
+                                {t('ENHANCED_TMDB_REVIEWS', { defaultValue: 'TMDB Reviews' })}
                             </button>
                         ) : null}
                     </div>
@@ -239,10 +239,10 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                         onClick={() => setSort(option)}
                                     >
                                         {option === 'likes'
-                                            ? t('NUVIO_SORT_TOP_LIKED', { defaultValue: 'Top Liked' })
+                                            ? t('ENHANCED_SORT_TOP_LIKED', { defaultValue: 'Top Liked' })
                                             : (option === 'newest'
-                                                ? t('NUVIO_SORT_NEWEST', { defaultValue: 'Newest' })
-                                                : t('NUVIO_SORT_HIGHEST', { defaultValue: 'Highest Rated' }))}
+                                                ? t('ENHANCED_SORT_NEWEST', { defaultValue: 'Newest' })
+                                                : t('ENHANCED_SORT_HIGHEST', { defaultValue: 'Highest Rated' }))}
                                     </button>
                                 ))}
                             </div>
@@ -254,8 +254,8 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                 onClick={() => setComposerOpen((prev) => !prev)}
                             >
                                 {composerOpen
-                                    ? t('NUVIO_CANCEL', { defaultValue: 'Cancel' })
-                                    : t('NUVIO_WRITE_COMMENT', { defaultValue: '+ Write' })}
+                                    ? t('ENHANCED_CANCEL', { defaultValue: 'Cancel' })
+                                    : t('ENHANCED_WRITE_COMMENT', { defaultValue: '+ Write' })}
                             </button>
                         ) : null}
                     </div>
@@ -283,7 +283,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                     onClick={() => setIsSpoiler((prev) => !prev)}
                                 >
                                     <span className={styles['spoiler-dot']} />
-                                    <span>{t('NUVIO_CONTAINS_SPOILERS', { defaultValue: 'Spoiler' })}</span>
+                                    <span>{t('ENHANCED_CONTAINS_SPOILERS', { defaultValue: 'Spoiler' })}</span>
                                 </button>
                                 <span className={classNames(styles['word-count'], { [styles['ready']]: wordCount >= 5 })}>
                                     {`${wordCount}/5`}
@@ -295,8 +295,8 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                 disabled={!canSubmit}
                             >
                                 {posting
-                                    ? t('NUVIO_POSTING', { defaultValue: 'Posting...' })
-                                    : t('NUVIO_POST_TO_TRAKT', { defaultValue: 'Post to Trakt' })}
+                                    ? t('ENHANCED_POSTING', { defaultValue: 'Posting...' })
+                                    : t('ENHANCED_POST_TO_TRAKT', { defaultValue: 'Post to Trakt' })}
                             </button>
                         </div>
                     </form>
@@ -319,8 +319,8 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                     ) : items.length === 0 ? (
                         <div className={styles['empty']}>
                             {sourceTab === 'trakt'
-                                ? t('NUVIO_NO_TRAKT_COMMENTS', { defaultValue: 'No Trakt comments yet for this title.' })
-                                : t('NUVIO_NO_TMDB_REVIEWS', { defaultValue: 'No TMDB reviews found for this title.' })}
+                                ? t('ENHANCED_NO_TRAKT_COMMENTS', { defaultValue: 'No Trakt comments yet for this title.' })
+                                : t('ENHANCED_NO_TMDB_REVIEWS', { defaultValue: 'No TMDB reviews found for this title.' })}
                         </div>
                     ) : (
                         items.map((item, idx) => {
@@ -350,7 +350,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                         </div>
                                         <div className={styles['badges']}>
                                             {item.spoiler ? (
-                                                <span className={styles['spoiler-tag']}>{t('NUVIO_SPOILER', { defaultValue: 'Spoiler' })}</span>
+                                                <span className={styles['spoiler-tag']}>{t('ENHANCED_SPOILER', { defaultValue: 'Spoiler' })}</span>
                                             ) : null}
                                             {item.rating !== null ? (
                                                 <span className={styles['user-rating']}>{`${STAR_ICON} ${item.rating}/10`}</span>
@@ -369,7 +369,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                                     className={styles['reveal-btn']}
                                                     onClick={() => setRevealedSpoilers((prev) => ({ ...prev, [item.id]: true }))}
                                                 >
-                                                    {t('NUVIO_REVEAL_SPOILER', { defaultValue: 'Reveal Spoiler' })}
+                                                    {t('ENHANCED_REVEAL_SPOILER', { defaultValue: 'Reveal Spoiler' })}
                                                 </button>
                                             </div>
                                         ) : null}
@@ -390,7 +390,7 @@ const CommentsModal = ({ imdbId, mediaType, season = null, episode = null, title
                                             ) : null}
                                             {item.replies > 0 ? (
                                                 <span className={styles['replies']}>
-                                                    {t('NUVIO_REPLIES_COUNT', { defaultValue: '{{count}} replies', count: item.replies })}
+                                                    {t('ENHANCED_REPLIES_COUNT', { defaultValue: '{{count}} replies', count: item.replies })}
                                                 </span>
                                             ) : null}
                                         </div>

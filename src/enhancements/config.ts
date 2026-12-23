@@ -51,9 +51,13 @@ export type BufferCacheSettings = {
     maxRamMb: number;
 };
 
-export type NuvioSettings = {
+export type VideoShaderPreset = 'off' | 'anime4k-fast' | 'anime4k-hq';
+
+export type EnhancedSettings = {
     allowedSubtitleLanguages: string[];
     preferOriginalAudio: boolean;
+    audioDelayMs: number;
+    videoShaderPreset: VideoShaderPreset;
     autoSyncSubtitles: boolean;
     autoSyncHelperUrl: string;
     suppressSubtitlesLoadedToast: boolean;
@@ -62,8 +66,13 @@ export type NuvioSettings = {
     showAnimeFillerBadges: boolean;
     showContentAdvisory: boolean;
     lowEffects: boolean;
+    linuxFastSeek: boolean;
+    linuxReuseLinks: boolean;
+    linuxRefillSeconds: number;
     holdSpaceSpeed: number;
     showPlayPauseHud: boolean;
+    gamepadSounds: boolean;
+    gamepadHaptics: boolean;
     overrideEmbeddedAssStyle: boolean;
     playerAccentColor: string;
     seekbarGradientColor: string | null;
@@ -72,12 +81,14 @@ export type NuvioSettings = {
     integrations: IntegrationsSettings;
 };
 
-export const STORAGE_KEY = 'stremio_nuvio_settings_v1';
+export const STORAGE_KEY = 'stremio_enhanced_settings_v1';
 export const HOLD_SPACE_SPEEDS: readonly number[] = [1.25, 1.5, 1.75, 2, 2.5, 3];
 
-export const DEFAULT_SETTINGS: NuvioSettings = {
+export const DEFAULT_SETTINGS: EnhancedSettings = {
     allowedSubtitleLanguages: ['eng', 'en', 'ara', 'ar'],
     preferOriginalAudio: true,
+    audioDelayMs: 0,
+    videoShaderPreset: 'off',
     autoSyncSubtitles: true,
     autoSyncHelperUrl: 'http://127.0.0.1:11471',
     suppressSubtitlesLoadedToast: true,
@@ -92,8 +103,13 @@ export const DEFAULT_SETTINGS: NuvioSettings = {
     showAnimeFillerBadges: true,
     showContentAdvisory: true,
     lowEffects: false,
+    linuxFastSeek: true,
+    linuxReuseLinks: true,
+    linuxRefillSeconds: 0.3,
     holdSpaceSpeed: 2,
     showPlayPauseHud: true,
+    gamepadSounds: true,
+    gamepadHaptics: true,
     overrideEmbeddedAssStyle: false,
     playerAccentColor: '#ffffff',
     seekbarGradientColor: null,
@@ -133,7 +149,7 @@ export const DEFAULT_SETTINGS: NuvioSettings = {
     },
 };
 
-type SettingsListener = (s: NuvioSettings) => void;
+type SettingsListener = (s: EnhancedSettings) => void;
 
 const listeners = new Set<SettingsListener>();
 
@@ -149,7 +165,7 @@ const getStorage = (): Storage | null => {
     }
 };
 
-const cloneDefaults = (): NuvioSettings => ({
+const cloneDefaults = (): EnhancedSettings => ({
     ...DEFAULT_SETTINGS,
     allowedSubtitleLanguages: [...DEFAULT_SETTINGS.allowedSubtitleLanguages],
     skipSegments: { ...DEFAULT_SETTINGS.skipSegments },
@@ -158,7 +174,7 @@ const cloneDefaults = (): NuvioSettings => ({
     integrations: { ...DEFAULT_SETTINGS.integrations },
 });
 
-const mergeSettings = (raw: unknown): NuvioSettings => {
+const mergeSettings = (raw: unknown): EnhancedSettings => {
     if (!isPlainObject(raw)) {
         return cloneDefaults();
     }
@@ -184,7 +200,7 @@ const mergeSettings = (raw: unknown): NuvioSettings => {
 
     return {
         ...DEFAULT_SETTINGS,
-        ...(raw as Partial<NuvioSettings>),
+        ...(raw as Partial<EnhancedSettings>),
         allowedSubtitleLanguages: Array.isArray(raw.allowedSubtitleLanguages)
             ? raw.allowedSubtitleLanguages.filter((lang): lang is string => typeof lang === 'string')
             : [...DEFAULT_SETTINGS.allowedSubtitleLanguages],
@@ -198,9 +214,21 @@ const mergeSettings = (raw: unknown): NuvioSettings => {
             ? raw.showContentAdvisory
             : DEFAULT_SETTINGS.showContentAdvisory,
         lowEffects: raw.lowEffects === true,
+        audioDelayMs: typeof raw.audioDelayMs === 'number' && Number.isFinite(raw.audioDelayMs)
+            ? Math.max(-2000, Math.min(2000, Math.round(raw.audioDelayMs / 25) * 25))
+            : DEFAULT_SETTINGS.audioDelayMs,
+        videoShaderPreset: raw.videoShaderPreset === 'anime4k-fast' || raw.videoShaderPreset === 'anime4k-hq'
+            ? raw.videoShaderPreset
+            : 'off',
+        linuxFastSeek: raw.linuxFastSeek !== false,
+        linuxReuseLinks: raw.linuxReuseLinks !== false,
+        linuxRefillSeconds: typeof raw.linuxRefillSeconds === 'number' && Number.isFinite(raw.linuxRefillSeconds)
+            ? Math.max(0.1, Math.min(3, raw.linuxRefillSeconds)) : DEFAULT_SETTINGS.linuxRefillSeconds,
         holdSpaceSpeed: typeof raw.holdSpaceSpeed === 'number' && HOLD_SPACE_SPEEDS.includes(raw.holdSpaceSpeed)
             ? raw.holdSpaceSpeed : DEFAULT_SETTINGS.holdSpaceSpeed,
         showPlayPauseHud: raw.showPlayPauseHud !== false,
+        gamepadSounds: raw.gamepadSounds !== false,
+        gamepadHaptics: raw.gamepadHaptics !== false,
         overrideEmbeddedAssStyle: raw.overrideEmbeddedAssStyle === true,
         skipSegments: {
             ...DEFAULT_SETTINGS.skipSegments,
@@ -246,7 +274,7 @@ const mergeSettings = (raw: unknown): NuvioSettings => {
     };
 };
 
-export const getSettings = (): NuvioSettings => {
+export const getSettings = (): EnhancedSettings => {
     const storage = getStorage();
     if (!storage) {
         return cloneDefaults();
@@ -263,12 +291,12 @@ export const getSettings = (): NuvioSettings => {
     }
 };
 
-export const getSetting = <K extends keyof NuvioSettings>(key: K): NuvioSettings[K] => {
+export const getSetting = <K extends keyof EnhancedSettings>(key: K): EnhancedSettings[K] => {
     return getSettings()[key];
 };
 
-export const setSetting = <K extends keyof NuvioSettings>(key: K, value: NuvioSettings[K]): void => {
-    const next: NuvioSettings = {
+export const setSetting = <K extends keyof EnhancedSettings>(key: K, value: EnhancedSettings[K]): void => {
+    const next: EnhancedSettings = {
         ...getSettings(),
         [key]: value,
     };
@@ -287,7 +315,7 @@ export const setSetting = <K extends keyof NuvioSettings>(key: K, value: NuvioSe
     }
 };
 
-export const subscribeSettings = (listener: (s: NuvioSettings) => void): (() => void) => {
+export const subscribeSettings = (listener: (s: EnhancedSettings) => void): (() => void) => {
     listeners.add(listener);
     return () => {
         listeners.delete(listener);

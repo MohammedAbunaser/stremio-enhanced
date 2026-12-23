@@ -125,6 +125,11 @@ const GamepadModal = ({ onClose }: Props) => {
                                 <span className={styles['dir']} />
                                 <span className={styles['action']}>{t('GAMEPAD_ACTION_NEXT_TAB')}</span>
                             </div>
+                            <div className={styles['mapping']}>
+                                <kbd className={styles['kbd']}>{labels.rStick}</kbd>
+                                <span className={styles['dir']} />
+                                <span className={styles['action']}>{t('ENHANCED_GAMEPAD_RSTICK_SCROLL', { defaultValue: 'Smooth scroll' })}</span>
+                            </div>
                         </div>
 
                         <div className={styles['section']}>
@@ -133,6 +138,11 @@ const GamepadModal = ({ onClose }: Props) => {
                                 <kbd className={styles['kbd']}>{labels.left}</kbd>
                                 <span className={styles['dir']} />
                                 <span className={styles['action']}>{t('GAMEPAD_ACTION_PLAY_PAUSE')}</span>
+                            </div>
+                            <div className={styles['mapping']}>
+                                <kbd className={styles['kbd']}>{`Hold ${labels.bottom} / ${labels.rb}`}</kbd>
+                                <span className={styles['dir']} />
+                                <span className={styles['action']}>{t('ENHANCED_GAMEPAD_HOLD_SPEED', { defaultValue: 'Hold for fast playback' })}</span>
                             </div>
                             <div className={styles['mapping']}>
                                 <kbd className={styles['kbd']}>{labels.rStick}</kbd>

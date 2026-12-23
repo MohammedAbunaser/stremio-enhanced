@@ -147,13 +147,13 @@ const TraktRateControl = ({ className, imdbId, mediaType, season = null, episode
             >
                 <Tooltip label={tooltipLabel} position={'top'} />
                 <span className={styles['star']}>{STAR_ICON}</span>
-                <span className={styles['score']}>{rating !== null ? `${rating}` : t('NUVIO_RATE', { defaultValue: 'Rate' })}</span>
+                <span className={styles['score']}>{rating !== null ? `${rating}` : t('ENHANCED_RATE', { defaultValue: 'Rate' })}</span>
             </Button>
             {open ? (
-                <div className={styles['popover']} role={'dialog'} aria-label={t('NUVIO_RATE_ON_TRAKT', { defaultValue: 'Rate 1 to 10 on Trakt' })}>
+                <div className={styles['popover']} role={'dialog'} aria-label={t('ENHANCED_RATE_ON_TRAKT', { defaultValue: 'Rate 1 to 10 on Trakt' })}>
                     <div className={styles['popover-header']}>
                         <span className={styles['popover-title']}>
-                            {activePreview ? `${activePreview}/10 — ${RATING_LABELS[activePreview]}` : t('NUVIO_RATE_TRAKT_PROMPT', { defaultValue: 'Rate on Trakt (1–10)' })}
+                            {activePreview ? `${activePreview}/10 — ${RATING_LABELS[activePreview]}` : t('ENHANCED_RATE_TRAKT_PROMPT', { defaultValue: 'Rate on Trakt (1–10)' })}
                         </span>
                         {rating !== null ? (
                             <button
@@ -162,7 +162,7 @@ const TraktRateControl = ({ className, imdbId, mediaType, season = null, episode
                                 disabled={saving}
                                 onClick={onClearRating}
                             >
-                                {t('NUVIO_CLEAR', { defaultValue: 'Clear' })}
+                                {t('ENHANCED_CLEAR', { defaultValue: 'Clear' })}
                             </button>
                         ) : null}
                     </div>
@@ -184,7 +184,7 @@ const TraktRateControl = ({ className, imdbId, mediaType, season = null, episode
                         ))}
                     </div>
                     {!isTraktConnected ? (
-                        <div className={styles['hint']}>{t('NUVIO_TRAKT_CONNECT_RATE_HINT', { defaultValue: 'Connect Trakt in Settings → Integrations to save ratings.' })}</div>
+                        <div className={styles['hint']}>{t('ENHANCED_TRAKT_CONNECT_RATE_HINT', { defaultValue: 'Connect Trakt in Settings → Integrations to save ratings.' })}</div>
                     ) : null}
                 </div>
             ) : null}

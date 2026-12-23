@@ -74,9 +74,9 @@ describe('enhancements/bingeSync/matchBingeStream', () => {
         assert.equal(
             extractBingeGroup({
                 url: 'https://cdn.example/ep1.mkv',
-                behaviorHints: { bingeGroup: 'nuvio|1080p|webdl' },
+                behaviorHints: { bingeGroup: 'enhanced|1080p|webdl' },
             }),
-            'nuvio|1080p|webdl'
+            'enhanced|1080p|webdl'
         );
         assert.equal(extractBingeGroup({ url: 'https://cdn.example/ep1.mkv' }), null);
         assert.equal(extractBingeGroup({ behaviorHints: {} }), null);

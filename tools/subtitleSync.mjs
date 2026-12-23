@@ -18,21 +18,33 @@ const defaultProjectAudioEngine = path.join(
     process.platform === 'win32' ? 'ffsubsync.exe' : 'ffsubsync',
 );
 
-const BUNDLED_STREMIO_FFMPEG = 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffmpeg.exe';
-const BUNDLED_STREMIO_FFPROBE = 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffprobe.exe';
+const BUNDLED_STREMIO_FFMPEG = process.platform === 'win32'
+    ? 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffmpeg.exe'
+    : '/usr/bin/ffmpeg';
+const BUNDLED_STREMIO_FFPROBE = process.platform === 'win32'
+    ? 'C:\\Users\\Moham\\AppData\\Local\\Programs\\Stremio\\ffprobe.exe'
+    : '/usr/bin/ffprobe';
 
 export const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
 const SUBTITLE_FETCH_TIMEOUT_MS = 5_000;
 const FFPROBE_TIMEOUT_MS = 6_000;
 const FFMPEG_TIMEOUT_MS = 10_000;
 const MIN_SYNC_CONFIDENCE = 0.6;
-const AUDIO_SYNC_TIMEOUT_MS = 30_000;
-const AUDIO_MAX_OFFSET_SECONDS = 45;
+const AUDIO_SYNC_TIMEOUT_MS = 42_000;
+const AUDIO_MAX_OFFSET_SECONDS = 60;
+const AUDIO_LONG_SPAN_MS = 900_000;
+const AUDIO_MID_START_SECONDS = 180;
+const AUDIO_MID_WINDOW_SECONDS = 360;
+const AUDIO_SHORT_WINDOW_SECONDS = 300;
+const AUDIO_SPLIT_VERIFY_TOLERANCE_MS = 2_000;
+const EMBEDDED_EXTRACT_SECONDS = 600;
 const EMBEDDED_CACHE_LIMIT = 8;
 const EMBEDDED_CACHE_TTL_MS = 5 * 60 * 1000;
+const SYNC_LOG_PATH = path.join(os.tmpdir(), 'stremio-subsync.log');
+const SYNC_LOG_MAX_BYTES = 128 * 1024;
 
 const MIN_CUES = 5;
-const MAX_OFFSET_MS = 60_000;
+const MAX_OFFSET_MS = 120_000;
 const BIN_SIZE_MS = 100;
 const INLIER_TOLERANCE_MS = 350;
 const SCALE_ONE_TIE_MARGIN = 0.02;
@@ -190,7 +202,7 @@ const computeMedian = (values) => {
         : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-export const collectInlierDeltas = (refStarts, scaledTargetStarts, centerOffsetMs) => {
+export const collectInlierDeltas = (refStarts, scaledTargetStarts, centerOffsetMs, toleranceMs = INLIER_TOLERANCE_MS) => {
     const inliers = [];
     let i = 0;
     let j = 0;
@@ -199,11 +211,11 @@ export const collectInlierDeltas = (refStarts, scaledTargetStarts, centerOffsetM
         const delta = refStarts[i] - scaledTargetStarts[j];
         const err = delta - centerOffsetMs;
 
-        if (Math.abs(err) <= INLIER_TOLERANCE_MS) {
+        if (Math.abs(err) <= toleranceMs) {
             inliers.push(delta);
             i += 1;
             j += 1;
-        } else if (err < -INLIER_TOLERANCE_MS) {
+        } else if (err < -toleranceMs) {
             i += 1;
         } else {
             j += 1;
@@ -322,26 +334,59 @@ export const verifyCrossEpisodeAlignment = (referenceCues, targetCues, result) =
     if (!Array.isArray(referenceCues) || !Array.isArray(targetCues) || referenceCues.length < MIN_CUES || targetCues.length < MIN_CUES) {
         return false;
     }
-    const span = referenceCues.at(-1).startMs - referenceCues[0].startMs;
+    if (!result || !Number.isFinite(result.scale) || result.scale <= 0 || !Number.isFinite(result.offsetMs)) {
+        return false;
+    }
+    const refStarts = referenceCues
+        .map((cue) => cue.startMs)
+        .filter((ms) => Number.isFinite(ms))
+        .sort((a, b) => a - b);
+    const targetStarts = targetCues
+        .map((cue) => cue.startMs)
+        .filter((ms) => Number.isFinite(ms))
+        .sort((a, b) => a - b);
+    if (refStarts.length < MIN_CUES || targetStarts.length < MIN_CUES) {
+        return false;
+    }
+    const start = refStarts[0];
+    const span = refStarts.at(-1) - start;
+    const targetSpan = targetStarts.at(-1) - targetStarts[0];
     // Check dialogue across the episode. A shared opening can align perfectly on its own.
-    const start = referenceCues[0].startMs;
     const validWindows = [0, 1, 2].filter((windowIndex) => {
         const from = start + (span * windowIndex) / 3;
         const to = start + (span * (windowIndex + 1)) / 3;
-        const ref = referenceCues
-            .filter((cue) => cue.startMs >= from && cue.startMs <= to)
-            .map((cue) => cue.startMs);
-        const target = targetCues
-            .map((cue) => cue.startMs * result.scale + result.offsetMs)
+        const ref = refStarts.filter((time) => time >= from && time <= to);
+        const target = targetStarts
+            .map((time) => time * result.scale + result.offsetMs)
             .filter((time) => time >= from && time <= to);
         return Math.min(ref.length, target.length) >= 3 &&
-            collectInlierDeltas(ref, target, 0).length >= 0.6 * Math.min(ref.length, target.length);
+            collectInlierDeltas(ref, target, 0, 450).length >= 0.45 * Math.min(ref.length, target.length);
     });
 
+    const expectedSpan = Math.min(EMBEDDED_EXTRACT_SECONDS * 1000, targetSpan);
     return result.confidence >= MIN_SYNC_CONFIDENCE &&
         span >= 45_000 &&
-        validWindows.length === 3 &&
-        span >= 0.6 * (targetCues.at(-1).startMs - targetCues[0].startMs);
+        validWindows.length >= 2 &&
+        span >= 0.6 * expectedSpan;
+};
+
+const logSyncAttempt = (entry) => {
+    const line = `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`;
+    try {
+        let shouldTruncate = false;
+        try {
+            shouldTruncate = fs.statSync(SYNC_LOG_PATH).size > SYNC_LOG_MAX_BYTES;
+        } catch {
+            shouldTruncate = false;
+        }
+        if (shouldTruncate) {
+            fs.writeFileSync(SYNC_LOG_PATH, line, 'utf8');
+        } else {
+            fs.appendFileSync(SYNC_LOG_PATH, line, 'utf8');
+        }
+    } catch {
+        // Diagnostic logging must never break subtitle sync.
+    }
 };
 
 const redecodeDoubleEncodedUtf8 = (text) => {
@@ -404,6 +449,7 @@ export const createSubtitleSyncService = ({
 } = {}) => {
     const embeddedCueCache = new Map();
     let audioSyncInProgress = false;
+    let audioEngineSupportedPath = null;
 
     const fetchSubtitleBytes = async (subtitleUrl, signal) => {
         const timeout = AbortSignal.timeout(SUBTITLE_FETCH_TIMEOUT_MS);
@@ -564,7 +610,7 @@ export const createSubtitleSyncService = ({
             const args = [
                 '-nostdin',
                 '-v', 'error',
-                '-t', '600',
+                '-t', String(EMBEDDED_EXTRACT_SECONDS),
                 '-i', streamUrl,
                 '-map', mapSpec,
                 '-f', 'srt',
@@ -672,65 +718,227 @@ export const createSubtitleSyncService = ({
         try {
             const engine = process.env.STREMIO_FFSUBSYNC_PATH ||
                 (existsSyncImpl(projectAudioEngine) ? projectAudioEngine : 'ffsubsync');
-            const { stdout } = await execFileImpl(engine, ['--help'], { signal, timeout: 2500, windowsHide: true });
-            if (!stdout.includes('--skip-sync-on-low-quality') || !stdout.includes('--max-duration-seconds')) {
-                return { ok: false, reason: 'no_embedded_subtitles' };
+            if (audioEngineSupportedPath !== engine) {
+                const { stdout } = await execFileImpl(engine, ['--help'], { signal, timeout: 8000, windowsHide: true });
+                if (!stdout.includes('--skip-sync-on-low-quality') || !stdout.includes('--max-duration-seconds')) {
+                    return { ok: false, reason: 'no_embedded_subtitles' };
+                }
+                audioEngineSupportedPath = engine;
             }
             directory = await mkdtemp(path.join(os.tmpdir(), 'stremio-audio-sync-'));
             const input = path.join(directory, 'in.srt');
             const output = path.join(directory, 'out.srt');
             const audio = path.join(directory, 'audio.wav');
             // Keep early cues so a large offset does not discard useful anchors before alignment.
-            const sample = cues.filter(({ startMs }) => startMs < 300_000);
-            if (sample.length < 12) return { ok: false, reason: 'low_confidence' };
-            const timing = sample.map(({ startMs, endMs }, index) =>
+            const sortedCues = cues
+                .filter(({ startMs }) => Number.isFinite(startMs))
+                .slice()
+                .sort((a, b) => a.startMs - b.startMs);
+            const totalSpanMs = sortedCues.length >= 2
+                ? sortedCues.at(-1).startMs - sortedCues[0].startMs
+                : 0;
+            // Skip anime OPs, TV intros, and studio logos on long episodes so WebRTC VAD
+            // locks onto pure dialogue instead of music.
+            let startSec = 0;
+            let windowSec = AUDIO_SHORT_WINDOW_SECONDS;
+            let sample = [];
+            if (totalSpanMs >= AUDIO_LONG_SPAN_MS) {
+                const midStartMs = AUDIO_MID_START_SECONDS * 1000;
+                const midEndMs = (AUDIO_MID_START_SECONDS + AUDIO_MID_WINDOW_SECONDS + AUDIO_MAX_OFFSET_SECONDS) * 1000;
+                const midSample = sortedCues.filter(({ startMs }) => startMs >= midStartMs && startMs < midEndMs);
+                if (midSample.length >= 12) {
+                    startSec = AUDIO_MID_START_SECONDS;
+                    windowSec = AUDIO_MID_WINDOW_SECONDS;
+                    sample = midSample;
+                }
+            }
+            if (sample.length < 12) {
+                startSec = 0;
+                windowSec = AUDIO_SHORT_WINDOW_SECONDS;
+                sample = sortedCues.filter(({ startMs }) => startMs < (AUDIO_SHORT_WINDOW_SECONDS + AUDIO_MAX_OFFSET_SECONDS) * 1000);
+            }
+            if (sample.length < 12) return { ok: false, reason: 'low_confidence', detail: `sample_too_small:${sample.length}` };
+            const startMsOffset = startSec * 1000;
+            const shiftedSample = sample.map(({ startMs, endMs }) => ({
+                startMs: Math.max(0, startMs - startMsOffset),
+                endMs: Math.max(1, endMs - startMsOffset),
+            }));
+            const timing = shiftedSample.map(({ startMs, endMs }, index) =>
                 `${index + 1}\n${formatSrtTimestamp(startMs)} --> ${formatSrtTimestamp(endMs)}\nSpeech\n`
             ).join('\n');
             await writeFile(input, timing, { signal });
             const deadline = signal
-                ? AbortSignal.any([signal, AbortSignal.timeout(AUDIO_SYNC_TIMEOUT_MS - 2500)])
-                : AbortSignal.timeout(AUDIO_SYNC_TIMEOUT_MS - 2500);
+                ? AbortSignal.any([signal, AbortSignal.timeout(AUDIO_SYNC_TIMEOUT_MS - 4000)])
+                : AbortSignal.timeout(AUDIO_SYNC_TIMEOUT_MS - 4000);
+            const ffmpegArgs = [
+                '-nostdin', '-v', 'error',
+                ...(startSec > 0 ? ['-ss', String(startSec)] : []),
+                '-i', streamUrl,
+                '-map', '0:a:0', '-vn',
+                '-t', String(windowSec),
+                '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audio,
+            ];
             await execFileImpl(
                 ffmpegPath,
-                ['-nostdin', '-v', 'error', '-i', streamUrl, '-map', '0:a:0', '-vn',
-                    '-t', '300', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audio],
-                { signal: deadline, timeout: 15000, windowsHide: true, maxBuffer: 512 * 1024 }
+                ffmpegArgs,
+                { signal: deadline, timeout: 25000, windowsHide: true, maxBuffer: 512 * 1024 }
             );
             const ffmpegDirectory = path.dirname(ffmpegPath);
-            const analysis = await execFileImpl(
-                engine,
-                [
-                    audio, '-i', input, '-o', output, '--max-duration-seconds', '300',
-                    '--skip-sync-on-low-quality', '--max-offset-seconds', String(AUDIO_MAX_OFFSET_SECONDS),
+            const formatSrt = (list) => list.map(({ startMs, endMs }, index) =>
+                `${index + 1}\n${formatSrtTimestamp(startMs)} --> ${formatSrtTimestamp(endMs)}\nSpeech\n`
+            ).join('\n');
+            const parseLoggedOffsetMs = (logOutput) => {
+                if (/low-quality alignment/i.test(logOutput)) return null;
+                const match = /offset seconds:\s*([+-]?\d+(?:\.\d+)?)/i.exec(logOutput);
+                if (!match) return null;
+                const value = Math.round(Number.parseFloat(match[1]) * 1000);
+                return Number.isFinite(value) && Math.abs(value) <= AUDIO_MAX_OFFSET_SECONDS * 1000 ? value : null;
+            };
+            const verifyAudioSplit = async (vad, fullOffsetMs) => {
+                if (!(startSec > 0 && windowSec >= 300)) {
+                    return { ok: true };
+                }
+                const halfSec = Math.floor(windowSec / 2);
+                const halfMs = halfSec * 1000;
+                const padMs = AUDIO_MAX_OFFSET_SECONDS * 1000;
+                const half1Cues = shiftedSample.filter(({ startMs }) => startMs < halfMs + padMs);
+                const half2Cues = shiftedSample
+                    .filter(({ startMs }) => startMs >= halfMs && startMs < windowSec * 1000 + padMs)
+                    .map(({ startMs, endMs }) => ({
+                        startMs: Math.max(0, startMs - halfMs),
+                        endMs: Math.max(1, endMs - halfMs),
+                    }));
+                if (half1Cues.length < 12 || half2Cues.length < 12) {
+                    return { ok: true };
+                }
+                const h1Wav = path.join(directory, 'h1.wav');
+                const h2Wav = path.join(directory, 'h2.wav');
+                const h1Srt = path.join(directory, 'h1.srt');
+                const h2Srt = path.join(directory, 'h2.srt');
+                const h1Out = path.join(directory, 'h1.out.srt');
+                const h2Out = path.join(directory, 'h2.out.srt');
+                await Promise.all([
+                    writeFile(h1Srt, formatSrt(half1Cues), { signal }),
+                    writeFile(h2Srt, formatSrt(half2Cues), { signal }),
+                    execFileImpl(
+                        ffmpegPath,
+                        ['-nostdin', '-y', '-v', 'error', '-i', audio, '-t', String(halfSec), '-c', 'copy', h1Wav],
+                        { signal: deadline, timeout: 10000, windowsHide: true, maxBuffer: 512 * 1024 }
+                    ),
+                    execFileImpl(
+                        ffmpegPath,
+                        ['-nostdin', '-y', '-v', 'error', '-ss', String(halfSec), '-i', audio, '-t', String(halfSec), '-c', 'copy', h2Wav],
+                        { signal: deadline, timeout: 10000, windowsHide: true, maxBuffer: 512 * 1024 }
+                    ),
+                ]);
+                const makeHalfArgs = (wavPath, srtPath, outPath) => [
+                    wavPath, '-i', srtPath, '-o', outPath,
+                    '--max-duration-seconds', String(halfSec),
+                    '--no-fix-framerate',
+                    '--skip-infer-framerate-ratio',
+                    '--skip-sync-on-low-quality',
+                    '--max-offset-seconds', String(AUDIO_MAX_OFFSET_SECONDS),
                     '--quality-max-offset-seconds', String(AUDIO_MAX_OFFSET_SECONDS),
+                    ...(vad ? ['--vad', vad] : []),
                     ...(ffmpegDirectory === '.' ? [] : ['--ffmpeg-path', ffmpegDirectory]),
-                ],
-                { signal: deadline, windowsHide: true, maxBuffer: 512 * 1024 }
-            );
-            if (/low-quality alignment/i.test(analysis.stderr + analysis.stdout)) return { ok: false, reason: 'low_confidence' };
-            const aligned = parseSubtitleCues(await readFile(output, { encoding: 'utf8', signal }));
-            if (aligned.length !== sample.length) return { ok: false, reason: 'low_confidence' };
-            const sampleSpan = sample.at(-1).startMs - sample[0].startMs;
-            const alignedSpan = aligned.at(-1).startMs - aligned[0].startMs;
-            const measuredScale = alignedSpan / sampleSpan;
-            const scale = Math.abs(1 - measuredScale) < 0.0001 ? 1 : measuredScale;
-            const offsetMs = Math.round(aligned[0].startMs - sample[0].startMs * scale);
-            if (
-                !Number.isFinite(scale) ||
-                scale < 0.95 ||
-                scale > 1.05 ||
-                Math.abs(offsetMs) > AUDIO_MAX_OFFSET_SECONDS * 1000 ||
-                aligned.some((cue, index) => Math.abs(cue.startMs - sample[index].startMs * scale - offsetMs) > 25)
-            ) {
-                return { ok: false, reason: 'low_confidence' };
+                ];
+                const [h1Res, h2Res] = await Promise.all([
+                    execFileImpl(engine, makeHalfArgs(h1Wav, h1Srt, h1Out), { signal: deadline, windowsHide: true, maxBuffer: 512 * 1024 }),
+                    execFileImpl(engine, makeHalfArgs(h2Wav, h2Srt, h2Out), { signal: deadline, windowsHide: true, maxBuffer: 512 * 1024 }),
+                ]);
+                const h1OffsetMs = parseLoggedOffsetMs(`${h1Res.stderr || ''}\n${h1Res.stdout || ''}`);
+                const h2OffsetMs = parseLoggedOffsetMs(`${h2Res.stderr || ''}\n${h2Res.stdout || ''}`);
+                if (
+                    h1OffsetMs === null ||
+                    h2OffsetMs === null ||
+                    Math.abs(h1OffsetMs - h2OffsetMs) > AUDIO_SPLIT_VERIFY_TOLERANCE_MS ||
+                    Math.abs(h1OffsetMs - fullOffsetMs) > AUDIO_SPLIT_VERIFY_TOLERANCE_MS ||
+                    Math.abs(h2OffsetMs - fullOffsetMs) > AUDIO_SPLIT_VERIFY_TOLERANCE_MS
+                ) {
+                    return { ok: false, detail: `split_mismatch:full=${fullOffsetMs},h1=${h1OffsetMs},h2=${h2OffsetMs}` };
+                }
+                return { ok: true, h1OffsetMs, h2OffsetMs };
+            };
+            const runAudioAttempt = async (vad) => {
+                const args = [
+                    audio, '-i', input, '-o', output,
+                    '--max-duration-seconds', String(windowSec),
+                    '--no-fix-framerate',
+                    '--skip-infer-framerate-ratio',
+                    '--skip-sync-on-low-quality',
+                    '--max-offset-seconds', String(AUDIO_MAX_OFFSET_SECONDS),
+                    '--quality-max-offset-seconds', String(AUDIO_MAX_OFFSET_SECONDS),
+                    ...(vad ? ['--vad', vad] : []),
+                    ...(ffmpegDirectory === '.' ? [] : ['--ffmpeg-path', ffmpegDirectory]),
+                ];
+                const analysis = await execFileImpl(
+                    engine,
+                    args,
+                    { signal: deadline, windowsHide: true, maxBuffer: 512 * 1024 }
+                );
+                const logOutput = `${analysis.stderr || ''}\n${analysis.stdout || ''}`;
+                const scoreMatch = /score:\s*([+-]?\d+(?:\.\d+)?)/i.exec(logOutput);
+                const score = scoreMatch ? Number.parseFloat(scoreMatch[1]) : undefined;
+                if (/low-quality alignment/i.test(logOutput)) {
+                    return { ok: false, reason: 'low_confidence', vad: vad ?? 'default', startSec, windowSec, score, detail: logOutput.trim().slice(-300) };
+                }
+                const offsetMatch = /offset seconds:\s*([+-]?\d+(?:\.\d+)?)/i.exec(logOutput);
+                if (offsetMatch) {
+                    const scaleMatch = /framerate scale factor:\s*(\d+(?:\.\d+)?)/i.exec(logOutput);
+                    const rawScale = scaleMatch ? Number.parseFloat(scaleMatch[1]) : 1;
+                    const scale = Number.isFinite(rawScale) && Math.abs(1 - rawScale) < 0.0001 ? 1 : rawScale;
+                    const offsetMs = Math.round(Number.parseFloat(offsetMatch[1]) * 1000);
+                    if (
+                        !Number.isFinite(scale) ||
+                        scale < 0.95 ||
+                        scale > 1.05 ||
+                        !Number.isFinite(offsetMs) ||
+                        Math.abs(offsetMs) > AUDIO_MAX_OFFSET_SECONDS * 1000
+                    ) {
+                        return { ok: false, reason: 'low_confidence', vad: vad ?? 'default', startSec, windowSec, score, detail: logOutput.trim().slice(-300) };
+                    }
+                    const splitCheck = await verifyAudioSplit(vad, offsetMs);
+                    if (!splitCheck.ok) {
+                        return { ok: false, reason: 'low_confidence', vad: vad ?? 'default', startSec, windowSec, score, detail: splitCheck.detail };
+                    }
+                    return { ok: true, source: 'audio', offsetMs, scale, vad: vad ?? 'default', startSec, windowSec, score };
+                }
+                const aligned = parseSubtitleCues(await readFile(output, { encoding: 'utf8', signal }));
+                if (aligned.length !== shiftedSample.length) {
+                    return { ok: false, reason: 'low_confidence', vad: vad ?? 'default', startSec, windowSec, score, detail: `cue_count_mismatch:${aligned.length}!=${shiftedSample.length}` };
+                }
+                const sampleSpan = shiftedSample.at(-1).startMs - shiftedSample[0].startMs;
+                if (sampleSpan <= 0) {
+                    return { ok: false, reason: 'low_confidence', vad: vad ?? 'default', startSec, windowSec, score, detail: 'non_positive_sample_span' };
+                }
+                const alignedSpan = aligned.at(-1).startMs - aligned[0].startMs;
+                const measuredScale = alignedSpan / sampleSpan;
+                const scale = Math.abs(1 - measuredScale) < 0.0001 ? 1 : measuredScale;
+                const offsetMs = Math.round(aligned[0].startMs - shiftedSample[0].startMs * scale);
+                if (
+                    !Number.isFinite(scale) ||
+                    scale < 0.95 ||
+                    scale > 1.05 ||
+                    Math.abs(offsetMs) > AUDIO_MAX_OFFSET_SECONDS * 1000 ||
+                    aligned.some((cue, index) => Math.abs(cue.startMs - shiftedSample[index].startMs * scale - offsetMs) > 25)
+                ) {
+                    return { ok: false, reason: 'low_confidence', vad: vad ?? 'default', startSec, windowSec, score, detail: `srt_validation_failed:offset=${offsetMs},scale=${scale}` };
+                }
+                return { ok: true, source: 'audio', offsetMs, scale, vad: vad ?? 'default', startSec, windowSec, score };
+            };
+
+            const firstAttempt = await runAudioAttempt(null);
+            if (firstAttempt.ok || firstAttempt.reason !== 'low_confidence') {
+                return firstAttempt;
             }
-            return { ok: true, source: 'audio', offsetMs, scale };
+            const retryAttempt = await runAudioAttempt('auditok');
+            return retryAttempt;
         } catch (error) {
-            return { ok: false, reason: error.code === 'ENOENT' ? 'no_embedded_subtitles' : 'audio_unavailable' };
+            return { ok: false, reason: error.code === 'ENOENT' ? 'no_embedded_subtitles' : 'audio_unavailable', detail: error.message };
         } finally {
             audioSyncInProgress = false;
             if (directory) {
-                await Promise.allSettled(['in.srt', 'out.srt', 'audio.wav'].map((name) => rm(path.join(directory, name), { force: true })));
+                await Promise.allSettled(['in.srt', 'out.srt', 'audio.wav', 'h1.wav', 'h2.wav', 'h1.srt', 'h2.srt', 'h1.out.srt', 'h2.out.srt'].map((name) => rm(path.join(directory, name), { force: true })));
                 await fs.promises.rmdir(directory).catch(() => {});
             }
         }
@@ -739,7 +947,9 @@ export const createSubtitleSyncService = ({
     const syncSubtitle = async ({ streamUrl, subtitleUrl, signal }) => {
         const targetCues = parseSubtitleCues(await fetchSubtitleText(subtitleUrl, signal));
         if (targetCues.length < 12) {
-            return { ok: false, reason: 'unsupported_subtitle' };
+            const res = { ok: false, reason: 'unsupported_subtitle' };
+            logSyncAttempt({ streamUrl, subtitleUrl, targetCues: targetCues.length, result: res });
+            return res;
         }
 
         const referenceCues = await getEmbeddedCues(streamUrl, signal).catch((error) => {
@@ -747,14 +957,22 @@ export const createSubtitleSyncService = ({
             return [];
         });
         if (referenceCues.length < 12) {
-            return syncWithAudio(streamUrl, targetCues, signal);
+            const audioRes = await syncWithAudio(streamUrl, targetCues, signal);
+            logSyncAttempt({ streamUrl, subtitleUrl, targetCues: targetCues.length, embeddedCues: referenceCues.length, audio: audioRes });
+            const { vad: _vad, detail: _detail, startSec: _startSec, windowSec: _windowSec, score: _score, ...publicRes } = audioRes;
+            return publicRes;
         }
 
-        const result = alignCues(referenceCues, targetCues);
-        if (verifyCrossEpisodeAlignment(referenceCues, targetCues, result)) {
-            return { ok: true, source: 'embedded', ...result };
+        const embeddedResult = alignCues(referenceCues, targetCues);
+        if (verifyCrossEpisodeAlignment(referenceCues, targetCues, embeddedResult)) {
+            const res = { ok: true, source: 'embedded', ...embeddedResult };
+            logSyncAttempt({ streamUrl, subtitleUrl, targetCues: targetCues.length, embeddedCues: referenceCues.length, embedded: embeddedResult, accepted: true });
+            return res;
         }
-        return syncWithAudio(streamUrl, targetCues, signal);
+        const audioRes = await syncWithAudio(streamUrl, targetCues, signal);
+        logSyncAttempt({ streamUrl, subtitleUrl, targetCues: targetCues.length, embeddedCues: referenceCues.length, embedded: embeddedResult, accepted: false, audio: audioRes });
+        const { vad: _vad, detail: _detail, startSec: _startSec, windowSec: _windowSec, score: _score, ...publicRes } = audioRes;
+        return publicRes;
     };
 
     return {

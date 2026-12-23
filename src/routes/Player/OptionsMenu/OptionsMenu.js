@@ -32,8 +32,8 @@ const OptionsMenu = React.memo(React.forwardRef(({ className, stream, playbackDe
         toast.show({
             type: saved ? 'success' : 'error',
             title: saved
-                ? t('NUVIO_OPENING_MARKER_UPDATED', { defaultValue: 'Opening marker updated' })
-                : t('NUVIO_OPENING_MARKER_INVALID', { defaultValue: 'Check the opening timestamps' }),
+                ? t('ENHANCED_OPENING_MARKER_UPDATED', { defaultValue: 'Opening marker updated' })
+                : t('ENHANCED_OPENING_MARKER_INVALID', { defaultValue: 'Check the opening timestamps' }),
             timeout: 2500,
         });
         if (saved) setMarkerTime('');
@@ -195,23 +195,23 @@ const OptionsMenu = React.memo(React.forwardRef(({ className, stream, playbackDe
             {canMarkOpening && (
                 <div className={styles['opening-markers']}>
                     <input
-                        aria-label={t('NUVIO_OPENING_MARKER_TIME', { defaultValue: 'Opening marker time in milliseconds' })}
+                        aria-label={t('ENHANCED_OPENING_MARKER_TIME', { defaultValue: 'Opening marker time in milliseconds' })}
                         type="number"
                         min="0"
                         step="1"
-                        placeholder={t('NUVIO_OPENING_CURRENT_FRAME', { defaultValue: 'Current frame (ms)' })}
+                        placeholder={t('ENHANCED_OPENING_CURRENT_FRAME', { defaultValue: 'Current frame (ms)' })}
                         value={markerTime}
                         onChange={(event) => setMarkerTime(event.target.value)}
                     />
                     <button type="button" onClick={() => updateOpening('start')}>
-                        {t('NUVIO_MARK_OPENING_START', { defaultValue: 'Mark opening start' })}
+                        {t('ENHANCED_MARK_OPENING_START', { defaultValue: 'Mark opening start' })}
                     </button>
                     <button type="button" disabled={openingMarker?.startMs === undefined} onClick={() => updateOpening('end')}>
-                        {t('NUVIO_MARK_OPENING_END', { defaultValue: 'Mark opening end' })}
+                        {t('ENHANCED_MARK_OPENING_END', { defaultValue: 'Mark opening end' })}
                     </button>
                     {openingMarker && (
                         <button type="button" onClick={() => updateOpening('clear')}>
-                            {t('NUVIO_CLEAR_OPENING_MARKER', { defaultValue: 'Clear saved opening' })}
+                            {t('ENHANCED_CLEAR_OPENING_MARKER', { defaultValue: 'Clear saved opening' })}
                         </button>
                     )}
                 </div>

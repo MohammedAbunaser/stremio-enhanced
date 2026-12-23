@@ -30,11 +30,17 @@ const publicLookup = (hostname, options, callback) => {
     });
 };
 
-export async function requestPublicRange(input, headers, signal, redirects = 5) {
+export function publicMediaUrl(input) {
     const url = new URL(input);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid media URL');
     const hostname = url.hostname.replace(/^\[|\]$/g, '');
     if (net.isIP(hostname) && !publicAddress(hostname)) throw new Error('Non-public media address');
+    if (hostname === 'localhost' || hostname.endsWith('.localhost')) throw new Error('Local media address');
+    return url;
+}
+
+export async function requestPublicRange(input, headers, signal, redirects = 5) {
+    const url = publicMediaUrl(input);
     const client = url.protocol === 'https:' ? https : http;
     const response = await new Promise((resolve, reject) => {
         const request = client.get(url, { headers, signal, lookup: publicLookup }, resolve);
@@ -83,7 +89,7 @@ async function readChunk(response, length) {
 export function createHttpDiskCache({ getSettings, requestRange = requestPublicRange, chunkSize = CHUNK }) {
     const sessions = new Map();
     const lru = createDiskCacheLru(fs, path, () => [], Date.now, true);
-    const inFlight = new Map();
+
     const activeEntries = new Map();
     const writes = new Map();
     let lastSweep = 0;
@@ -163,7 +169,7 @@ export function createHttpDiskCache({ getSettings, requestRange = requestPublicR
         let signature = legacyKey;
         // Use a bounded sample so signed links can rotate without sharing raw URLs on disk.
         // Keep working with servers that reject the additional probe requests.
-        const fingerprintTimeout = AbortSignal.timeout(1500);
+        const fingerprintTimeout = AbortSignal.timeout(350);
         const fingerprintSignal = signal ? AbortSignal.any([signal, fingerprintTimeout]) : fingerprintTimeout;
         try {
             signature = await fingerprint(effective, range.size, validator, validatorName, fingerprintSignal);
@@ -183,7 +189,7 @@ export function createHttpDiskCache({ getSettings, requestRange = requestPublicR
             }
         }
         filename = filename?.split(/[/\\]/).at(-1)?.trim().slice(0, 255);
-        sessions.set(id, { url, root, key, directory, legacyDirectory, size: range.size, type, filename, validator, validatorName, limit: settings.cacheSize, used: Date.now() });
+        sessions.set(id, { url, effective: effective.href, root, key, directory, legacyDirectory, size: range.size, type, filename, validator, validatorName, limit: settings.cacheSize, used: Date.now() });
         for (const [token, entry] of sessions) {
             if (Date.now() - entry.used > SESSION_IDLE_MS || sessions.size > 128) sessions.delete(token);
         }
@@ -236,8 +242,6 @@ export function createHttpDiskCache({ getSettings, requestRange = requestPublicR
         }
         const cached = await readCached(file);
         if (cached) return cached;
-        if (inFlight.has(file)) return inFlight.get(file);
-        const request = (async () => {
             if (entry.legacyDirectory &&
                 path.relative(path.toNamespacedPath(entry.legacyDirectory),
                     path.toNamespacedPath(await fs.promises.realpath(entry.legacyDirectory).catch(() => entry.root))) === '') {
@@ -247,23 +251,68 @@ export function createHttpDiskCache({ getSettings, requestRange = requestPublicR
                     return previous;
                 }
             }
-            const headers = { Range: `bytes=${start}-${end}`, 'Accept-Encoding': 'identity' };
-            if (entry.validator) headers['If-Range'] = entry.validator;
-            const { response } = await requestRange(entry.url, headers, AbortSignal.timeout(25000));
-            const range = contentRange(response.headers['content-range']);
-            const actualValidator = response.headers[entry.validatorName];
-            if (response.statusCode !== 206 || range?.start !== start || range.end !== end || range.size !== entry.size ||
-                (entry.validator && actualValidator && actualValidator !== entry.validator) ||
-                (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity')) {
-                response.destroy();
-                throw new Error('The upstream media range changed');
+        return null;
+    }
+
+    // Deliver ranges immediately, retaining complete aligned blocks for later seeks.
+    async function streamMiss(entry, offset, end, signal, send) {
+        const index = Math.floor(offset / chunkSize);
+        const start = chunkSize < 65536 ? index * chunkSize : offset;
+        const limit = chunkSize < 65536 ? (index+1)*chunkSize-1 :
+            Math.min(end, (index+4)*chunkSize-1);
+        let stop = Math.min(entry.size-1, limit);
+        // Stop before already buffered data, e.g. after a backwards seek.
+        for (let i=index+1; i*chunkSize<=stop; i++) {
+            const stat = await fs.promises.lstat(path.join(entry.directory,i+'.chunk')).catch(()=>null);
+            if (stat?.isFile() && stat.size===Math.min(chunkSize,entry.size-i*chunkSize)) {
+                stop=i*chunkSize-1;
+                break;
             }
-            const data = await readChunk(response, length);
-            await saveChunk(entry, file, data);
-            return data;
-        })().finally(() => { inFlight.delete(file); });
-        inFlight.set(file, request);
-        return request;
+        }
+        const headers = { Range: 'bytes='+start+'-'+stop, 'Accept-Encoding':'identity' };
+        if (entry.validator) headers['If-Range']=entry.validator;
+        const fetchRange = url=>requestRange(url,headers,signal);
+        let result=await fetchRange(entry.effective);
+        if ([401,403,404,410].includes(result.response.statusCode) && entry.effective!==entry.url) {
+            result.response.destroy();
+            result=await fetchRange(entry.url);
+        }
+        const {response,url}=result;
+        const range=contentRange(response.headers['content-range']);
+        const validator=response.headers[entry.validatorName];
+        if (response.statusCode!==206 || range?.start!==start || range.end!==stop ||
+            range.size!==entry.size || (entry.validator && validator && validator!==entry.validator) ||
+            (response.headers['content-encoding'] && response.headers['content-encoding']!=='identity')) {
+            response.destroy();
+            throw Error('Invalid upstream range');
+        }
+        entry.effective=url.href;
+        let pos=start, block=null, pending;
+        for await (const data of response) {
+            signal.throwIfAborted();
+            if (pos+data.length>stop+1) throw Error('Excess range data');
+            const lo=Math.max(offset-pos,0), hi=Math.min(end-pos+1,data.length);
+            if (hi>lo) await send(data.subarray(lo,hi));
+            for (let j=0;j<data.length;) {
+                const within=pos%chunkSize;
+                const n=Math.min(chunkSize-within,data.length-j);
+                if (!within && Math.min(pos+chunkSize,entry.size)<=stop+1)
+                    block=Buffer.allocUnsafe(Math.min(chunkSize,entry.size-pos));
+                if (block) {
+                    data.copy(block,within,j,j+n);
+                    if (within+n===block.length) {
+                        if (pending) await pending;
+                        pending=saveChunk(entry,path.join(entry.directory,Math.floor(pos/chunkSize)+'.chunk'),block);
+                        block=null;
+                    }
+                }
+                pos+=n;
+                j+=n;
+            }
+        }
+        if (pos!==stop+1) throw Error('Truncated media range');
+        if (pending) await pending;
+        return Math.min(end+1,pos);
     }
 
     async function serve(id, req, res, cors) {
@@ -298,18 +347,22 @@ export function createHttpDiskCache({ getSettings, requestRange = requestPublicR
             await refreshLease();
             heartbeat = setInterval(refreshLease, 20000);
             await lru.touch(entry.root, entry.key);
-            for (let offset = range.start; offset <= range.end && !res.destroyed;) {
-                entry.used = Date.now();
-                const index = Math.floor(offset / chunkSize);
-                const data = await getChunk(entry, index);
-                if (res.destroyed) break;
-                const first = offset % chunkSize;
-                const last = Math.min(data.length, first + range.end - offset + 1);
+            const send = async data => {
+                closed.signal.throwIfAborted();
                 if (!res.headersSent) res.writeHead(status, reply);
-                if (!res.write(data.subarray(first, last))) {
-                    await once(res, 'drain', { signal: AbortSignal.any([closed.signal, AbortSignal.timeout(30000)]) });
+                if (!res.write(data)) await once(res,'drain',{signal:AbortSignal.any([closed.signal,AbortSignal.timeout(30000)])});
+            };
+            for (let offset=range.start; offset<=range.end && !res.destroyed;) {
+                entry.used=Date.now();
+                const data=await getChunk(entry,Math.floor(offset/chunkSize));
+                if (data) {
+                    const first=offset%chunkSize;
+                    const part=data.subarray(first,first+range.end-offset+1);
+                    await send(part);
+                    offset+=part.length;
+                } else {
+                    offset=await streamMiss(entry,offset,range.end,closed.signal,send);
                 }
-                offset += last - first;
                 sweep(entry.root, entry.limit);
             }
             res.end();

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import classNames from 'classnames';
 import { languages } from 'stremio/common';
 import { Button } from 'stremio/components';
+import Stepper from '../SubtitlesMenu/Stepper';
 import styles from './AudioMenu.less';
 
 type Props = {
@@ -10,6 +11,8 @@ type Props = {
     selectedAudioTrackId: string | null,
     audioTracks: AudioTrack[],
     onAudioTrackSelected: (id: string) => void,
+    audioDelayMs?: number,
+    onAudioDelayChanged?: (delayMs: number) => void,
 };
 
 const englishLanguageNames = typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
@@ -119,8 +122,12 @@ const formatAudioTrackSublabel = (lang: string, label: string, nativeName: strin
     return extraInfo;
 };
 
-const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedAudioTrackId, audioTracks, onAudioTrackSelected }: Props, ref) => {
+const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedAudioTrackId, audioTracks, onAudioTrackSelected, audioDelayMs = 0, onAudioDelayChanged }: Props, ref) => {
     const { t } = useTranslation();
+
+    const onResetAudioDelay = useCallback(() => {
+        onAudioDelayChanged?.(0);
+    }, [onAudioDelayChanged]);
 
     const onAudioTrackClick = useCallback(({ currentTarget }: MouseEvent) => {
         const id = currentTarget.getAttribute('data-id')!;
@@ -175,6 +182,35 @@ const AudioMenu = memo(forwardRef<HTMLDivElement, Props>(({ className, selectedA
                     }
                 </div>
             </div>
+            {onAudioDelayChanged ?
+                <div className={styles['settings-container']}>
+                    <div className={styles['header']}>
+                        {t('PLAYER_AUDIO_SETTINGS', { defaultValue: 'Audio Delay' })}
+                    </div>
+                    <div className={styles['settings-body']}>
+                        <Stepper
+                            accelerate
+                            className={styles['stepper']}
+                            label={'DELAY'}
+                            value={audioDelayMs}
+                            unit={'ms'}
+                            step={25}
+                            min={-2000}
+                            max={2000}
+                            onChange={onAudioDelayChanged}
+                        />
+                        <Button
+                            className={classNames(styles['reset-button'], { disabled: audioDelayMs === 0 })}
+                            disabled={audioDelayMs === 0}
+                            onClick={onResetAudioDelay}
+                        >
+                            {t('RESET', { defaultValue: 'Reset' })}
+                        </Button>
+                    </div>
+                </div>
+                :
+                null
+            }
         </div>
     );
 }));

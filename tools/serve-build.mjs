@@ -8,11 +8,12 @@ import { promisify } from 'node:util';
 import { lookupFillers } from './animeFillerList.mjs';
 import { lookupContentAdvisory } from './contentAdvisory.mjs';
 import { createSkipRefineService } from './skipRefine.mjs';
+import { createNativeMedia } from './nativeMedia.mjs';
 import { createHttpDiskCache } from './httpDiskCache.mjs';
 import { createSubtitleSyncService, isValidHttpUrl, resolveFfmpegPath } from './subtitleSync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BUILD_DIR = path.resolve(__dirname, '..', 'build');
+const BUILD_DIR = process.env.SE_BUILD_DIR || path.resolve(__dirname, '..', 'build-linux');
 const PORT = Number(process.env.PORT || 8080);
 const PROXY_PORT = Number(process.env.PROXY_PORT || 11471);
 const execute = promisify(execFile);
@@ -123,6 +124,7 @@ const MIME = {
 const subtitleSync = createSubtitleSyncService();
 const skipRefine = createSkipRefineService();
 const proxyAgent = new http.Agent({ keepAlive: true, maxSockets: 32, keepAliveMsecs: 15000 });
+const nativeMedia = createNativeMedia();
 const httpDiskCache = createHttpDiskCache({
     getSettings: async () => {
         const response = await fetch(`http://${STREMIO_SERVER_HOST}:${STREMIO_SERVER_PORT}/settings`, { signal: AbortSignal.timeout(1500) });
@@ -154,6 +156,7 @@ const getProxyCorsHeaders = (req) => {
 };
 
 const sendJson = (req, res, statusCode, payload) => {
+    if (res.writableEnded || res.destroyed || res.headersSent) return;
     const body = JSON.stringify(payload);
     res.writeHead(statusCode, {
         ...getProxyCorsHeaders(req),
@@ -298,9 +301,13 @@ const webServer = http.createServer(async (req, res) => {
         }
 
         const ext = path.extname(filePath).toLowerCase();
+        const isImmutableAsset =
+            /^linux-\d+\//.test(relative) ||
+            /\.[0-9a-f]{8,}\.(js|css|wasm)$/.test(relative) ||
+            /^fonts\//.test(relative);
         const headers = {
             'Content-Type': MIME[ext] || 'application/octet-stream',
-            'Cache-Control': /\.[0-9a-f]{8}\.js$/.test(relative) ? 'public, max-age=31536000, immutable' : 'no-cache',
+            'Cache-Control': isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
         };
         if (/^\.(js|css|wasm)$/.test(ext) && stat.size >= 65536) {
             headers.Vary = 'Accept-Encoding';
@@ -354,10 +361,15 @@ const webServer = http.createServer(async (req, res) => {
 
 webServer.listen(PORT, '127.0.0.1', () => {
     console.log(`Stremio Enhanced Edition UI serving at http://localhost:${webServer.address().port}/`);
+    const indexPath = path.join(BUILD_DIR, 'index.html');
+    statFile(indexPath)
+        .then((stat) => (stat ? getCachedStaticBuffer(indexPath, stat) : null))
+        .catch(() => {});
 });
 
 // Zero-copy CORS proxy for local Stremio streaming server (11471 -> 11470) + helper routes
 const proxyServer = http.createServer(async (req, res) => {
+    if (!isAllowedLocalOrigin(req)) return res.writeHead(403).end();
     const origin = req.headers.origin || '*';
     if (req.method === 'OPTIONS') {
         res.writeHead(204, {
@@ -382,7 +394,7 @@ const proxyServer = http.createServer(async (req, res) => {
         return;
     }
 
-    if (parsedUrl && req.method === 'POST' && parsedUrl.pathname === '/disk-media') {
+    if (parsedUrl && req.method === 'POST' && ['/disk-media', '/native-media'].includes(parsedUrl.pathname)) {
         const webPort = webServer.address()?.port;
         if (![ `http://localhost:${webPort}`, `http://127.0.0.1:${webPort}` ].includes(req.headers.origin)) {
             sendJson(req, res, 403, { ok: false });
@@ -395,7 +407,13 @@ const proxyServer = http.createServer(async (req, res) => {
                 if (body.length > 16384) throw new Error('Media URL too long');
             }
             const { url } = JSON.parse(body);
-            const token = typeof url === 'string' && await httpDiskCache.register(url, AbortSignal.timeout(2900));
+            if (parsedUrl.pathname === '/native-media') {
+                const id = nativeMedia.register(url);
+                sendJson(req, res, 200, {url: id ? 'http://127.0.0.1:' + proxyServer.address().port + '/native-media/' + id : null});
+                return;
+            }
+            const abort = new AbortController(); res.once("close", () => abort.abort());
+            const token = typeof url === 'string' && await httpDiskCache.register(url, AbortSignal.any([abort.signal, AbortSignal.timeout(850)]));
             sendJson(req, res, 200, {
                 url: token ? `http://127.0.0.1:${proxyServer.address().port}/disk-media/${token}` : null,
                 filename: token ? httpDiskCache.filename(token) : undefined,
@@ -406,6 +424,16 @@ const proxyServer = http.createServer(async (req, res) => {
         return;
     }
 
+    const media = parsedUrl && /^\/native-media\/([0-9a-f-]{36})$/.exec(parsedUrl.pathname);
+    if (media && ['GET', 'HEAD'].includes(req.method)) {
+        await nativeMedia.serve(media[1], req, res, getProxyCorsHeaders(req));
+        return;
+    }
+    if (media && req.method === 'DELETE') {
+        nativeMedia.release(media[1]);
+        res.writeHead(204, getProxyCorsHeaders(req)).end();
+        return;
+    }
     const diskMedia = parsedUrl && /^\/disk-media\/([0-9a-f-]{36})$/.exec(parsedUrl.pathname);
     if (diskMedia && ['GET', 'HEAD'].includes(req.method)) {
         await httpDiskCache.serve(diskMedia[1], req, res, getProxyCorsHeaders(req));
@@ -429,8 +457,11 @@ const proxyServer = http.createServer(async (req, res) => {
             return;
         }
 
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
         try {
-            const cleanText = await subtitleSync.fetchNormalizedSubtitle(targetUrl);
+            const cleanText = await subtitleSync.fetchNormalizedSubtitle(targetUrl, controller.signal);
+            if (controller.signal.aborted || res.destroyed || res.headersSent) return;
             const body = Buffer.from(`\uFEFF${cleanText}`, 'utf8');
             res.writeHead(200, {
                 ...getProxyCorsHeaders(req),
@@ -440,10 +471,12 @@ const proxyServer = http.createServer(async (req, res) => {
             });
             res.end(body);
         } catch (error) {
-            sendJson(req, res, 502, {
-                ok: false,
-                error: error instanceof Error ? error.message : 'Failed to fetch subtitle',
-            });
+            if (!controller.signal.aborted) {
+                sendJson(req, res, 502, {
+                    ok: false,
+                    error: error instanceof Error ? error.message : 'Failed to fetch subtitle',
+                });
+            }
         }
         return;
     }
@@ -1164,6 +1197,7 @@ const proxyServer = http.createServer(async (req, res) => {
     res.once('close', abortUpstream);
 
     upstream.on('error', () => {
+        if (res.writableEnded || res.destroyed) return;
         if (!res.headersSent) {
             res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': origin });
         }

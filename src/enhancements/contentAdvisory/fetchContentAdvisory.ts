@@ -10,7 +10,7 @@ import {
     officialRating,
 } from './advisoryTags.mjs';
 
-export const ADVISORY_CACHE_STORAGE_KEY = 'stremio_nuvio_advisory_cache_v11';
+export const ADVISORY_CACHE_STORAGE_KEY = 'stremio_enhanced_advisory_cache_v11';
 const ADVISORY_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ADVISORY_SECONDARY_TTL_MS = 24 * 60 * 60 * 1000;
 const ADVISORY_SHORT_TTL_MS = 10 * 60 * 1000;

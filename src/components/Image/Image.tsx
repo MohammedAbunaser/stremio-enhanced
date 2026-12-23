@@ -25,9 +25,9 @@ const ImageContent = ({ className, src, alt, fallbackSrc, renderFallback, ...pro
         typeof renderFallback === 'function' ?
             renderFallback()
             :
-            <img {...props} className={className} src={fallbackSrc} alt={alt} loading='lazy'/>
+            <img {...props} className={className} src={fallbackSrc} alt={alt} loading='lazy' decoding='async' />
         :
-        <img {...props} className={className} src={src} alt={alt} loading='lazy' onError={onError} />;
+        <img {...props} className={className} src={src} alt={alt} loading='lazy' decoding='async' onError={onError} />;
 };
 
 const Image = (props: Props) => <ImageContent key={props.src} {...props} />;
